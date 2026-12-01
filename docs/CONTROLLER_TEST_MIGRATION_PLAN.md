@@ -105,9 +105,8 @@ Work **top to bottom**. Each row is one session/PR slice.
 | 2.5 | `LoginGuest` | `LoginGuest/__tests__/LoginGuest.test.jsx` |
 | 2.6 | `Sessions` | `Sessions/__tests__/Sessions.test.jsx` |
 | 2.7 | `UserVerification` | `UserVerification/__tests__/UserVerification.test.jsx` |
-| 2.8 | `QueryLoginSpoonity` | `QueryLoginSpoonity/__tests__/QueryLoginSpoonity.test.jsx` |
 
-**Controllers:** 8
+**Controllers:** 7
 
 ---
 

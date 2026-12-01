@@ -46,7 +46,6 @@ export const LoginForm = (props) => {
     useLoginByCellphone || useLoginOtpEmail || useLoginOtpCellphone
       ? configs?.email_password_login_enabled?.value === '1'
       : true
-  const useLoginSpoonity = configs?.spoonity_enabled?.value === '1'
   const useLoginOtp = useLoginOtpEmail || useLoginOtpCellphone || useLoginOtpWhatsapp
   const isDeviceLoginEnabled = configs?.device_code_login_enabled?.value === '1'
 
@@ -384,66 +383,6 @@ export const LoginForm = (props) => {
     }
   }
 
-  const handleLoginSpoonity = async () => {
-    try {
-      setFormState({
-        ...formState,
-        loading: true
-      })
-      const response = await fetch(`${ordering.root}/auth/spoonity`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          email: credentials.email,
-          password: credentials.password
-        })
-      })
-      const { result, error } = await response.json()
-      if (error) {
-        setFormState({
-          result: {
-            error: true,
-            result
-          },
-          loading: false
-        })
-        return
-      }
-      const rejected = await invalidateDisallowedSession(result)
-      if (rejected) {
-        setFormState({
-          result: {
-            error: true,
-            result: rejected.catchError || [t(rejected.error, 'Your session have been closed')]
-          },
-          loading: false
-        })
-        return
-      }
-      login({
-        user: result,
-        token: result?.session?.access_token
-      })
-      setFormState({
-        result: {
-          error,
-          result
-        },
-        loading: false
-      })
-    } catch (err) {
-      setFormState({
-        result: {
-          error: true,
-          result: err.message
-        },
-        loading: false
-      })
-    }
-  }
-
   return (
     <>
       {UIComponent && (
@@ -473,8 +412,6 @@ export const LoginForm = (props) => {
           useLoginOtpEmail={useLoginOtpEmail}
           useLoginOtpCellphone={useLoginOtpCellphone}
           useLoginOtpWhatsapp={useLoginOtpWhatsapp}
-          useLoginSpoonity={useLoginSpoonity}
-          handleLoginSpoonity={handleLoginSpoonity}
           setCellphoneStartZero={setCellphoneStartZero}
         />
       )}

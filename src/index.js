@@ -139,7 +139,6 @@ import { ReviewProduct } from './components/ReviewProduct'
 import { ReviewDriver } from './components/ReviewDriver'
 import { UserVerification } from './components/UserVerification'
 import { WalletList } from './components/WalletList'
-import { QueryLoginSpoonity } from './components/QueryLoginSpoonity'
 import { WebsocketStatus } from './components/WebsocketStatus'
 import { ProjectForm } from './components/ProjectForm'
 import { createMergedTheme } from './utils/themeUtils'
@@ -325,7 +324,6 @@ export {
   UserVerification,
   WalletList,
   MultiCartCreate,
-  QueryLoginSpoonity,
   WebsocketStatus,
   // CallcenterDashboard
   Appointments,

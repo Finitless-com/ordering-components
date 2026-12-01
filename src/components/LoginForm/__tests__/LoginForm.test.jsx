@@ -156,22 +156,4 @@ describe('LoginForm', () => {
     expect(auth.mockLogin).toHaveBeenCalled()
     global.fetch = originalFetch
   })
-
-  it('rejects Spoonity login when user level is not allowed', async () => {
-    const originalFetch = global.fetch
-    global.fetch = vi.fn().mockResolvedValue({
-      json: async () => ({
-        error: false,
-        result: { id: 9, level: 3, session: { access_token: 'spoon-tok' } }
-      })
-    })
-    renderController(LoginForm, { allowedLevels: [0, 2] })
-    lastControllerProps.handleChangeInput({ target: { name: 'email', value: 'a@test.com' } })
-    lastControllerProps.handleChangeInput({ target: { name: 'password', value: 'secret' } })
-    await lastControllerProps.handleLoginSpoonity()
-    expect(auth.mockLogin).not.toHaveBeenCalled()
-    expect(auth.mockLogout).not.toHaveBeenCalled()
-    expect(auth.mockLogoutApi).toHaveBeenCalled()
-    global.fetch = originalFetch
-  })
 })

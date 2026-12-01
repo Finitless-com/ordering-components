@@ -65,7 +65,7 @@ Coverage gate: `(statements + branches + functions + lines) / 4 >= 70%` on the *
 - Batch 2–5: SDK models/classes (partial), `xhrMock`, `mockOrdering`
 - Batch 3: `ToastContext`, `EventContext`
 - Batch 4–7: controllers smoke + pass-through batch (17 total in gate)
-- Batch 8: auth forms — `LoginForm`, `SignupForm`, `ForgotPasswordForm`, `ResetPassword`, `LoginGuest`, `Sessions`, `UserVerification`, `QueryLoginSpoonity`
+- Batch 8: auth forms — `LoginForm`, `SignupForm`, `ForgotPasswordForm`, `ResetPassword`, `LoginGuest`, `Sessions`, `UserVerification`
 - Batch 9: social/OAuth — `GoogleLoginButton`, `FacebookLoginButton`, `AppleLogin`, `FirebaseGoogleLoginButton`, `GoogleIdentity`, `ReCaptcha`
 - Batch 10: address & phone — `AddressForm`, `AddressList`, `AddressDetails`, `PhoneAutocomplete`, `GoogleAutocompleteInput`
 - Batch 11: business discovery — `BusinessList`, `BusinessSearchList`, `BusinessController`, `BusinessInformation`, `BusinessBasicInformation`, `BusinessTypeFilter`, `BusinessSortControl`, `SingleBusinessCard`, `BusinessesMap`, `LocationsMap`
