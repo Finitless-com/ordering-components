@@ -93,7 +93,6 @@ export default defineConfig({
         'src/components/StripeConnectAccount/**/*.{js,jsx}',
         'src/components/PayoutList/**/*.{js,jsx}',
         'src/components/UserVerification/**/*.{js,jsx}',
-        'src/components/QueryLoginSpoonity/**/*.{js,jsx}',
         'src/components/GoogleLoginButton/**/*.{js,jsx}',
         'src/components/FacebookLoginButton/**/*.{js,jsx}',
         'src/components/AppleLogin/**/*.{js,jsx}',
