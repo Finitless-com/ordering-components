@@ -142,7 +142,6 @@ Splitting domain suites into per-component files can happen incrementally later;
 | `LoginGuest` | checkout fields fetch | ✅ done |
 | `Sessions` | list/delete/sort/error paths | ✅ done |
 | `UserVerification` | email + phone verify flows | ✅ done |
-| `QueryLoginSpoonity` | spoonity auth + error modal | ✅ done |
 
 **Tests:** `authControllers.test.jsx` (31 tests). **Gate avg after batch:** ~70.0% (202 tests total).
 

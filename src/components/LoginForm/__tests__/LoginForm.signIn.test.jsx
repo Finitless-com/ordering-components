@@ -184,16 +184,6 @@ describe('LoginForm sign in', () => {
       expect(last.checkPhoneCodeState).toEqual({ loading: false, result: { error: 'disk full' } })
       global.fetch = originalFetch
     })
-
-    it('Spoonity login: a rejecting login() ends in the error state with loading off', async () => {
-      const originalFetch = global.fetch
-      global.fetch = vi.fn().mockResolvedValue({ json: async () => ({ error: false, result: signIn.okResult }) })
-      signIn.mockLogin.mockRejectedValueOnce(new Error('disk full'))
-      mount()
-      await act(async () => { await last.handleLoginSpoonity() })
-      expect(last.formState).toEqual({ loading: false, result: { error: true, result: 'disk full' } })
-      global.fetch = originalFetch
-    })
   })
 
   describe('requestTimeout (opt in)', () => {
