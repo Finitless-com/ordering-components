@@ -15,6 +15,7 @@ import { resolveUnaddressedOrderTypes, shouldRequireOrderAddress } from '../../u
 import { ORDER_OPTIONS_READ_TIMEOUT_MS, withOrderOptionsTimeout } from './withOrderOptionsTimeout'
 import { isUnchangedDriverTip } from './isUnchangedDriverTip'
 import { evictConsumedCart, shouldEvictConsumedCart } from './evictConsumedCart'
+import { toPlacedOrder } from './placedOrder'
 import {
   mergeCartResult,
   mergeCartsByUpdatedAt,
@@ -1676,16 +1677,7 @@ export const OrderProvider = ({
           events.emit('cart_updated', result)
         } else {
           state.carts = withoutCart(state.carts, `businessId:${result.business_id}`)
-          const orderObject = {
-            id: result.order.uuid,
-            business: { name: result.business.name },
-            total: result.total,
-            tax_total: result.tax,
-            delivery_zone_price: result.delivery_price,
-            business_id: result.business_id,
-            paymethod: result.paymethod_data.gateway
-          }
-          events.emit('order_placed', orderObject)
+          events.emit('order_placed', toPlacedOrder(result))
         }
       } else {
         const toI18nKey = (msg) => msg.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
@@ -1833,6 +1825,9 @@ export const OrderProvider = ({
         } else if (error && cart) {
           events.emit('cart_updated', cart)
         }
+      }
+      if (!error && result?.order?.uuid) {
+        events.emit('order_placed', toPlacedOrder(result))
       }
       return { error, result, cart }
     } catch (err) {
