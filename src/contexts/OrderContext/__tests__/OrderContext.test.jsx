@@ -407,6 +407,104 @@ describe('OrderContext confirmCart', () => {
     expect(response).not.toHaveProperty('cart')
     await waitFor(() => expect(orderState.loading).toBe(false))
   })
+
+  const confirmedCart = {
+    uuid: 'cart-uuid-5',
+    business_id: 5,
+    status: 1,
+    total: 12500,
+    tax: 0,
+    delivery_price: 2000,
+    business: { name: 'Pimiento' },
+    paymethod_data: { gateway: 'mercado_pago_checkout_pro' },
+    order: { uuid: 'order-uuid-9', id: 4321 }
+  }
+
+  it('reports the order as placed when the confirmation returns it', async () => {
+    mocks.confirm.mockResolvedValue({ content: { error: false, result: confirmedCart } })
+    renderProvider()
+
+    await act(async () => {
+      await orderActions.confirmCart('cart-uuid-5')
+    })
+
+    expect(mocks.emit).toHaveBeenCalledWith('order_placed', {
+      id: 'order-uuid-9',
+      order_id: 4321,
+      business: { name: 'Pimiento' },
+      total: 12500,
+      tax_total: 0,
+      delivery_zone_price: 2000,
+      business_id: 5,
+      paymethod: 'mercado_pago_checkout_pro'
+    })
+  })
+
+  it('does not report an order while the payment is still pending', async () => {
+    mocks.confirm.mockResolvedValue({ content: { error: false, result: { uuid: 'cart-uuid-5', business_id: 5, status: 2 } } })
+    renderProvider()
+
+    await act(async () => {
+      await orderActions.confirmCart('cart-uuid-5')
+    })
+
+    expect(mocks.emit).not.toHaveBeenCalledWith('order_placed', expect.anything())
+  })
+
+  it('does not report an order when the confirmation fails', async () => {
+    mocks.confirm.mockResolvedValue({ content: { error: true, result: ['Payment rejected'], cart: confirmedCart } })
+    renderProvider()
+
+    await act(async () => {
+      await orderActions.confirmCart('cart-uuid-5')
+    })
+
+    expect(mocks.emit).not.toHaveBeenCalledWith('order_placed', expect.anything())
+  })
+})
+
+describe('OrderContext placeCart', () => {
+  const strategy = {
+    getItem: vi.fn().mockResolvedValue(null),
+    setItem: vi.fn(),
+    removeItem: vi.fn()
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    strategy.getItem.mockResolvedValue(null)
+  })
+
+  it('reports the order number next to its uuid when the cart is placed', async () => {
+    mocks.place.mockResolvedValue({
+      content: {
+        error: false,
+        result: {
+          uuid: 'cart-uuid-5',
+          business_id: 5,
+          status: 1,
+          total: 8000,
+          tax: 0,
+          delivery_price: 0,
+          business: { name: 'Pimiento' },
+          paymethod_data: { gateway: 'cash' },
+          order: { uuid: 'order-uuid-3', id: 77 }
+        }
+      }
+    })
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+
+    await act(async () => {
+      await orderActions.placeCart('cart-uuid-5', {})
+    })
+
+    expect(mocks.emit).toHaveBeenCalledWith('order_placed', expect.objectContaining({
+      id: 'order-uuid-3',
+      order_id: 77,
+      total: 8000,
+      paymethod: 'cash'
+    }))
+  })
 })
 
 describe('OrderContext platform gift carts', () => {
