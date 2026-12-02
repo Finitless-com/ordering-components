@@ -11,6 +11,7 @@ import { useUtils } from '../../contexts/UtilsContext'
 import { useConfig } from '../../contexts/ConfigContext'
 import { PROJECTS_WITH_LOGISTIC_DEFAULT_ETA } from '../../constants/logistic'
 import { isOrderStatusRegressionError } from '../../constants/orderStatusRegression'
+import { resolveLogisticRequestNotice } from '../../utils/resolveLogisticRequestNotice'
 import { shouldApplyOrderFetch } from './shouldApplyOrderFetch'
 
 export const OrderDetails = (props) => {
@@ -27,7 +28,9 @@ export const OrderDetails = (props) => {
     disableMessages,
     isDriverNotification,
     isBusinessApp,
-    clearErrorOnAction
+    clearErrorOnAction,
+    preserveOrderLoadErrorCodes,
+    formatLogisticRequestNotice
   } = props
 
   const [{ user, token, loading }] = useSession()
@@ -44,6 +47,14 @@ export const OrderDetails = (props) => {
   const [orderState, setOrderState] = useState({ order: props.order ?? null, businessData: {}, loading: !props.order, error: null })
   const requestedOrderIdRef = useRef(orderId)
   requestedOrderIdRef.current = orderId
+  const providedOrderRef = useRef(props.order)
+  providedOrderRef.current = props.order
+  const latestOrderLoad = useRef(null)
+  const pendingRead = latestOrderLoad.current
+  if (pendingRead && (!preserveOrderLoadErrorCodes || orderAssingId ||
+    pendingRead.orderId !== orderId || pendingRead.providedOrder !== props.order)) {
+    latestOrderLoad.current = null
+  }
   const [drivers, setDrivers] = useState({ drivers: [], loadingDriver: false, error: null })
   const [messageErrors, setMessageErrors] = useState({ status: null, loading: false, error: null })
   const [messages, setMessages] = useState({ loading: true, error: null, messages: [] })
@@ -112,13 +123,17 @@ export const OrderDetails = (props) => {
           }
           showToast(
             ToastType.Success,
-            t('SPECIFIC_ORDER_ACCEPTED', 'Your accepted the order number _NUMBER_').replace('_NUMBER_', orders?.id)
+            formatLogisticRequestNotice
+              ? resolveLogisticRequestNotice(formatLogisticRequestNotice, { accepted: true, request: result })
+              : t('SPECIFIC_ORDER_ACCEPTED', 'Your accepted the order number _NUMBER_').replace('_NUMBER_', orders?.id)
           )
           return { error: false, order: orders?.order ?? orders, orderIds: targetOrderIds, defaultEta }
         } else {
           showToast(
             ToastType.Info,
-            t('SPECIFIC_ORDER_REJECTED', 'Your rejected the order number _NUMBER_').replace('_NUMBER_', orders?.id)
+            formatLogisticRequestNotice
+              ? resolveLogisticRequestNotice(formatLogisticRequestNotice, { accepted: false, request: result })
+              : t('SPECIFIC_ORDER_REJECTED', 'Your rejected the order number _NUMBER_').replace('_NUMBER_', orders?.id)
           )
         }
         return { error: false }
@@ -455,8 +470,14 @@ export const OrderDetails = (props) => {
    */
   const getOrder = async () => {
     const requestedOrderId = orderId
-    setOrderState(prev => ({ ...prev, loading: true }))
     const source = {}
+    const read = preserveOrderLoadErrorCodes && !orderAssingId
+      ? { orderId: requestedOrderId, providedOrder: props.order, error: null, codes: null }
+      : null
+    latestOrderLoad.current = read
+    const applies = () => shouldApplyOrderFetch(requestedOrderId, requestedOrderIdRef.current) &&
+      (!read || (latestOrderLoad.current === read && read.providedOrder === providedOrderRef.current))
+    setOrderState(prev => ({ ...prev, loading: true }))
     requestsState.order = source
     requestsState.business = source
     const options = {}
@@ -490,26 +511,32 @@ export const OrderDetails = (props) => {
         const { content } = await ordering.setAccessToken(token).orders(orderId).get({ ...options, cancelToken: source })
         result = content.result
         error = content.error
+        if (read && error && Array.isArray(content.error_codes)) {
+          const codes = content.error_codes.filter(code => typeof code === 'string' && code.trim() !== '')
+          read.codes = codes.length ? codes : null
+        }
       }
-      if (!shouldApplyOrderFetch(requestedOrderId, requestedOrderIdRef.current)) return
+      if (!applies()) return
       const order = error ? null : result?.order || result
       let err = error ? Array.isArray(result) ? result[0] : result : null
       let businessData = null
-      if (err) {
+      if (err || (read && error)) {
+        const messages = [err || 'ERROR']
+        if (read) read.error = messages
         setOrderState(prev => ({
           ...prev,
           loading: false,
-          error: [err ?? 'ERROR']
+          error: messages
         }))
         return
       }
       try {
         const { content } = await ordering.setAccessToken(token).businesses(order?.business_id).select(propsToFetch).get({ cancelToken: source })
-        if (!shouldApplyOrderFetch(requestedOrderId, requestedOrderIdRef.current)) return
+        if (!applies()) return
         businessData = content.result
         content.error && (err = content.result[0])
       } catch (e) {
-        if (!shouldApplyOrderFetch(requestedOrderId, requestedOrderIdRef.current)) return
+        if (!applies()) return
         err = [e.message ?? 'ERROR']
       }
 
@@ -517,7 +544,7 @@ export const OrderDetails = (props) => {
         getDrivers(order?.id ?? orderId)
       }
 
-      if (!shouldApplyOrderFetch(requestedOrderId, requestedOrderIdRef.current)) return
+      if (!applies()) return
       setOrderState(prev => ({
         ...prev,
         loading: false,
@@ -526,7 +553,7 @@ export const OrderDetails = (props) => {
         error: err
       }))
     } catch (e) {
-      if (!shouldApplyOrderFetch(requestedOrderId, requestedOrderIdRef.current)) return
+      if (!applies()) return
       setOrderState(prev => ({
         ...prev,
         loading: false,
@@ -816,12 +843,23 @@ export const OrderDetails = (props) => {
     }
   }, [orderState])
 
+  // Tie the GET code to its actual error, not to a later mutation or retry.
+  const readError = latestOrderLoad.current
+  const currentReadError = !orderAssingId && readError && readError.orderId === orderId &&
+    readError.providedOrder === props.order && readError.error === orderState.error
+  const orderForView = preserveOrderLoadErrorCodes
+    ? {
+        ...orderState,
+        loadErrorCodes: currentReadError ? readError.codes : null
+      }
+    : orderState
+
   return (
     <>
       {UIComponent && (
         <UIComponent
           {...props}
-          order={orderState}
+          order={orderForView}
           updateDriverPosition={updateDriverPosition}
           driverLocation={driverLocation}
           messageErrors={messageErrors}
@@ -878,5 +916,8 @@ OrderDetails.propTypes = {
    * status change or a driver assignment starts and when it ends without a failure, and a failed
    * assignment does not merge its error list into the order. Default false: unchanged behaviour.
    */
-  clearErrorOnAction: PropTypes.bool
+  clearErrorOnAction: PropTypes.bool,
+  /** Opt-in. Expose codes on the order state only for its current GET error. */
+  preserveOrderLoadErrorCodes: PropTypes.bool,
+  formatLogisticRequestNotice: PropTypes.func
 }

@@ -27,6 +27,35 @@ export const LanguageProvider = ({ settings, children, strategy, restOfProps }) 
     dictionary: {}
   })
 
+  const [ordering, apiHelper] = useApi()
+  // Capture primitives: Ordering can be mutated in place between renders.
+  const identity = { project: ordering?.project, locale: ordering?.language, product: restOfProps?.app_internal_name }
+  const languageWrites = useRef(Promise.resolve())
+  const languageSelection = useRef(0)
+  const requestedLanguage = useRef(null)
+  const languageCode = useRef(state.language?.code)
+  languageCode.current = state.language?.code
+  const request = useRef({ ...identity, generation: 0 })
+  const v1Transition = useRef(null)
+  if (request.current.project !== identity.project || request.current.locale !== identity.locale || request.current.product !== identity.product) {
+    if (request.current.project !== identity.project || request.current.product !== identity.product) {
+      languageSelection.current += 1
+      requestedLanguage.current = null
+    }
+    const transition = v1Transition.current
+    const ownLanguageChange = transition && transition.generation === request.current.generation &&
+      transition.project === identity.project && transition.product === identity.product && transition.locale === identity.locale
+    request.current = { ...identity, generation: request.current.generation + (ownLanguageChange ? 0 : 1) }
+    v1Transition.current = null
+  }
+  const beginRequest = () => {
+    request.current.generation += 1
+    return { ...request.current }
+  }
+  const isCurrent = (snapshot) => snapshot.generation === request.current.generation &&
+    snapshot.project === ordering?.project && snapshot.locale === ordering?.language &&
+    snapshot.product === request.current.product
+
   /**
    * Load language from localstorage and set state or load default language
    */
@@ -34,44 +63,52 @@ export const LanguageProvider = ({ settings, children, strategy, restOfProps }) 
     const language = await strategy.getItem('language', true)
     if (!language) {
       if (restOfProps?.use_project_domain) {
-        setState({ ...state, loading: false })
+        setState(previous => ({ ...previous, loading: false }))
         return
       }
       loadDefaultLanguage()
     } else {
-      setState({ ...state, language })
+      setState(previous => ({ ...previous, language }))
       apiHelper.setLanguage(language?.code)
     }
   }
 
-  const [ordering, apiHelper] = useApi()
-
   const updateLanguageContext = async () => {
+    const snapshot = beginRequest()
     try {
-      !state.loading && setState({ ...state, loading: true })
+      setState(previous => ({ ...previous, loading: true, dictionaryMetadata: undefined }))
       const _language = await strategy.getItem('language', true)
       let dictionary = {}
       const { content: { error: errDict, result: resDict } } = await ordering.translations().asDictionary().get()
       dictionary = errDict ? {} : resDict
+      if (!isCurrent(snapshot)) return
 
       const { content: { error, result } } = await ordering.languages().where([{ attribute: _language ? _language?.code : 'default', value: true }]).get()
+      if (!isCurrent(snapshot)) return
       const language = { id: result[0].id, code: result[0].code, rtl: result[0].rtl }
+      v1Transition.current = { generation: snapshot.generation, project: snapshot.project, product: snapshot.product, locale: language.code }
       apiHelper.setLanguage(result[0].code)
-      setState({
-        ...state,
-        loading: false,
-        error: error ? typeof result === 'string' ? result : result?.[0] : null,
-        dictionary,
-        language
-      })
+      setState(previous => snapshot.generation === request.current.generation &&
+        snapshot.project === ordering?.project && snapshot.product === request.current.product &&
+        (ordering?.language === snapshot.locale || ordering?.language === language.code)
+        ? ({
+            ...previous,
+            dictionaryMetadata: undefined,
+            loading: false,
+            error: error ? typeof result === 'string' ? result : result?.[0] : null,
+            dictionary,
+            language
+          })
+        : previous)
     } catch {
-      setState({ ...state, loading: false })
+      if (isCurrent(snapshot)) setState(previous => ({ ...previous, loading: false, dictionaryMetadata: undefined }))
     }
   }
 
   const refreshTranslations = async () => {
+    const snapshot = beginRequest()
     try {
-      !state.loading && setState({ ...state, loading: true })
+      setState(previous => ({ ...previous, loading: true, dictionaryMetadata: undefined }))
       let params = {}
       const conditons = []
       const appInternalName = restOfProps?.app_internal_name ?? null
@@ -85,14 +122,25 @@ export const LanguageProvider = ({ settings, children, strategy, restOfProps }) 
           version: 'v2'
         }
       }
-      const { content: { error, result } } = await ordering.translations().parameters(params).where(conditons).asDictionary().get()
-      setState({
-        ...state,
-        loading: false,
-        dictionary: error ? {} : result
-      })
+      const { content: { error, result, translation_metadata: metadata } } = await ordering.translations().parameters(params).where(conditons).asDictionary().get()
+      if (!isCurrent(snapshot)) return
+      const representation = metadata?.driverOrderRepresentation
+      const validMetadata = !error && snapshot.product === 'driver_app' &&
+        typeof snapshot.project === 'string' && snapshot.project !== '' &&
+        typeof snapshot.locale === 'string' && snapshot.locale !== '' &&
+        languageCode.current === snapshot.locale &&
+        representation?.version === 1 && representation?.product === 'driver_app' &&
+        representation?.project === snapshot.project && representation?.locale === snapshot.locale
+      setState(previous => isCurrent(snapshot)
+        ? ({
+            ...previous,
+            loading: false,
+            dictionary: error ? {} : result,
+            dictionaryMetadata: validMetadata && previous.language?.code === snapshot.locale ? metadata : undefined
+          })
+        : previous)
     } catch (err) {
-      setState({ ...state, loading: false })
+      if (isCurrent(snapshot)) setState(previous => ({ ...previous, loading: false, dictionaryMetadata: undefined }))
     }
   }
 
@@ -101,30 +149,53 @@ export const LanguageProvider = ({ settings, children, strategy, restOfProps }) 
     try {
       const { content: { error, result } } = await ordering.languages().where([{ attribute: _language ? _language?.code : 'default', value: true }]).get()
       if (error) {
-        setState({
-          ...state,
+        setState(previous => ({
+          ...previous,
           loading: false,
           error: typeof result === 'string' ? result : result?.[0]
-        })
+        }))
         return
       }
       const language = { id: result[0].id, code: result[0].code, rtl: result[0].rtl }
       apiHelper.setLanguage(result[0].code)
-      setState({
-        ...state,
+      setState(previous => ({
+        ...previous,
         language
-      })
+      }))
     } catch (err) {
-      setState({ ...state, loading: false })
+      setState(previous => ({ ...previous, loading: false }))
     }
   }
 
   const setLanguage = async (language) => {
-    if (!language || language.id === state.language?.id) return
+    if (!language || language.id === (requestedLanguage.current?.id ?? state.language?.id)) return
     const _language = { id: language.id, code: language.code, rtl: language.rtl }
-    setState({ ...state, loading: true, language: _language })
-    await strategy.setItem('language', _language, true)
-    apiHelper.setLanguage(language?.code)
+    const snapshot = { ...request.current }
+    const selection = ++languageSelection.current
+    const sameScope = () => snapshot.project === request.current.project && snapshot.product === request.current.product
+    requestedLanguage.current = _language
+    // Serialize writes so a slower earlier selection cannot overwrite the latest one.
+    const write = languageWrites.current.catch(() => {}).then(() =>
+      sameScope() ? strategy.setItem('language', _language, true) : undefined
+    )
+    languageWrites.current = write
+    try {
+      await write
+    } catch (error) {
+      if (selection === languageSelection.current && sameScope()) {
+        requestedLanguage.current = null
+      }
+      throw error
+    }
+    if (selection === languageSelection.current) requestedLanguage.current = null
+    if (_language.code !== snapshot.locale && selection === languageSelection.current && sameScope() && snapshot.project === ordering?.project &&
+      snapshot.locale === request.current.locale && snapshot.locale === ordering?.language) {
+      request.current.generation += 1
+      setState(previous => sameScope() && selection === languageSelection.current
+        ? { ...previous, loading: true, language: _language, dictionaryMetadata: undefined }
+        : previous)
+      apiHelper.setLanguage(_language.code)
+    }
   }
 
   /**
@@ -132,16 +203,19 @@ export const LanguageProvider = ({ settings, children, strategy, restOfProps }) 
    */
   useEffect(() => {
     const checkLanguage = async () => {
+      const snapshot = beginRequest()
+      setState(previous => previous.dictionaryMetadata === undefined ? previous : { ...previous, dictionaryMetadata: undefined })
       const isValidLanguage = !!(state?.language?.code && state?.language?.code === ordering?.language)
       const isProjectDomain = restOfProps?.use_project_domain
       if ((!isProjectDomain && isValidLanguage) || (isProjectDomain && !!ordering?.project && isValidLanguage)) {
         const token = await strategy.getItem('token')
+        if (!isCurrent(snapshot)) return
         settings?.use_root_point && settings?.force_update_lang && !token ? updateLanguageContext() : refreshTranslations()
       }
     }
 
     checkLanguage()
-  }, [state.language?.code, ordering])
+  }, [state.language?.code, ordering, identity.project, identity.locale, identity.product])
 
   useEffect(() => {
     setLanguageFromLocalStorage()
@@ -188,9 +262,14 @@ export const LanguageProvider = ({ settings, children, strategy, restOfProps }) 
   const stableRefreshTranslations = useCallback((...args) => latest.current.refreshTranslations(...args), [])
   const stableLoadDefaultLanguage = useCallback((...args) => latest.current.loadDefaultLanguage(...args), [])
 
+  // Do not expose metadata from a previous identity, even before effects run.
+  const representation = state.dictionaryMetadata?.driverOrderRepresentation
+  const visibleState = representation && (representation.project !== identity.project || representation.locale !== identity.locale || representation.locale !== state.language?.code || identity.product !== 'driver_app')
+    ? { ...state, dictionaryMetadata: undefined }
+    : state
   const value = useMemo(
-    () => [state, t, stableSetLanguage, stableRefreshTranslations, stableLoadDefaultLanguage],
-    [state, t, stableSetLanguage, stableRefreshTranslations, stableLoadDefaultLanguage]
+    () => [visibleState, t, stableSetLanguage, stableRefreshTranslations, stableLoadDefaultLanguage],
+    [visibleState, t, stableSetLanguage, stableRefreshTranslations, stableLoadDefaultLanguage]
   )
 
   return (

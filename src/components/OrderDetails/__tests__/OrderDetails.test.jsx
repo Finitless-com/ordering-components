@@ -18,8 +18,10 @@ vi.mock('../../../contexts/EventContext', async (importOriginal) => {
   }
 })
 
+const mockTranslate = vi.hoisted(() => vi.fn((...args) => orders.mockT(...args)))
+
 vi.mock('../../../contexts/LanguageContext', () => ({
-  useLanguage: () => [{ loading: false, language: { code: 'en' } }, orders.mockT]
+  useLanguage: () => [{ loading: false, language: { code: 'en' } }, mockTranslate]
 }))
 
 vi.mock('../../../contexts/ToastContext', () => ({
@@ -224,6 +226,125 @@ describe('OrderDetails', () => {
     expect(messageCalls).toEqual([])
   })
 
+  describe('order load error codes', () => {
+    const expired = {
+      content: {
+        error: true,
+        result: ['Votre lien de commande a expiré.'],
+        error_codes: ['guest_access.expired', null, '', 17]
+      }
+    }
+
+    it('preserves the GET error code and message on opted-in guest order requests', async () => {
+      orders.mockOrderGet.mockResolvedValue(expired)
+      renderController(OrderDetails, { orderId: 'guest-id', hashKey: 'fixture-hash', preserveOrderLoadErrorCodes: true })
+      await waitFor(() => expect(lastControllerProps.order.loading).toBe(false))
+      expect(lastControllerProps.order.error).toEqual(['Votre lien de commande a expiré.'])
+      expect(lastControllerProps.order.loadErrorCodes).toEqual(['guest_access.expired'])
+      expect(orders.mockOrderGet).toHaveBeenCalledWith(expect.objectContaining({
+        headers: { 'X-uuid-access-X': 'fixture-hash' }
+      }))
+      expect(orders.mockBusinessGet).not.toHaveBeenCalled()
+      act(() => lastControllerProps.clearError())
+      expect(lastControllerProps.order.loadErrorCodes).toBeNull()
+    })
+
+    it('keeps the original error state for callers without the opt-in', async () => {
+      orders.mockOrderGet.mockResolvedValue(expired)
+      renderController(OrderDetails, { orderId: 'guest-id' })
+      await waitFor(() => expect(lastControllerProps.order.loading).toBe(false))
+      expect(lastControllerProps.order.error).toEqual(['Votre lien de commande a expiré.'])
+      expect(lastControllerProps.order).not.toHaveProperty('loadErrorCodes')
+    })
+
+    it('preserves a code-only order error without requesting business data', async () => {
+      orders.mockOrderGet.mockResolvedValue({ content: { error: true, result: [], error_codes: ['guest_access.expired'] } })
+      renderController(OrderDetails, { orderId: 'guest-id', preserveOrderLoadErrorCodes: true })
+      await waitFor(() => expect(lastControllerProps.order.loading).toBe(false))
+      expect(lastControllerProps.order.error).toEqual(['ERROR'])
+      expect(lastControllerProps.order.loadErrorCodes).toEqual(['guest_access.expired'])
+      expect(orders.mockBusinessGet).not.toHaveBeenCalled()
+    })
+
+    it('clears the codes when retrying and never reattaches an older error to the same order', async () => {
+      const waits = []
+      orders.mockOrderGet.mockImplementation(() => new Promise(resolve => waits.push(resolve)))
+      renderController(OrderDetails, { orderId: 'guest-id', preserveOrderLoadErrorCodes: true, disableMessages: true })
+      await waitFor(() => expect(waits).toHaveLength(1))
+      let retry
+      act(() => { retry = lastControllerProps.getOrder() })
+      expect(lastControllerProps.order.loadErrorCodes).toBeNull()
+      expect(waits).toHaveLength(2)
+      await act(async () => {
+        waits[1]({ content: { error: false, result: { id: 101, status: 1, business_id: 5 } } })
+        await retry
+      })
+      await act(async () => { waits[0](expired) })
+      expect(lastControllerProps.order.order.id).toBe(101)
+      expect(lastControllerProps.order.error).toBeNull()
+      expect(lastControllerProps.order.loadErrorCodes).toBeNull()
+    })
+
+    it('does not carry a GET code onto an order supplied by the caller', async () => {
+      orders.mockOrderGet.mockResolvedValue(expired)
+      const view = render(<OrderDetails UIComponent={ControllerUI} orderId="guest-id" preserveOrderLoadErrorCodes disableMessages />)
+      await waitFor(() => expect(lastControllerProps.order.loadErrorCodes).toEqual(['guest_access.expired']))
+      view.rerender(<OrderDetails
+        UIComponent={ControllerUI}
+        orderId="guest-id"
+        order={{ ...orders.sampleOrder, id: 202 }}
+        preserveOrderLoadErrorCodes
+        disableMessages
+      />)
+      await waitFor(() => expect(lastControllerProps.order.order.id).toBe(202))
+      expect(lastControllerProps.order.loadErrorCodes).toBeNull()
+    })
+
+    it('never resurfaces an old code when returning from a supplied order before the next GET resolves', async () => {
+      const renders = []
+      const Observe = ({ order }) => {
+        renders.push(order)
+        return null
+      }
+      const props = { UIComponent: Observe, orderId: 'guest-id', preserveOrderLoadErrorCodes: true, disableMessages: true }
+      orders.mockOrderGet.mockResolvedValueOnce(expired).mockImplementation(() => new Promise(() => {}))
+      const view = render(<OrderDetails {...props} />)
+      await waitFor(() => expect(renders.at(-1).loadErrorCodes).toEqual(['guest_access.expired']))
+      view.rerender(<OrderDetails {...props} order={{ ...orders.sampleOrder, id: 202 }} />)
+      await waitFor(() => expect(renders.at(-1).order.id).toBe(202))
+      renders.length = 0
+      view.rerender(<OrderDetails {...props} />)
+      expect(renders.length).toBeGreaterThan(0)
+      expect(renders.every(order => order.loadErrorCodes === null)).toBe(true)
+    })
+
+    it('keeps assignment reads outside the order GET opt-in', async () => {
+      const assignments = []
+      global.fetch.mockImplementation(url => Promise.resolve({
+        json: () => String(url).includes('/assign_requests/')
+          ? new Promise(resolve => assignments.push(resolve))
+          : Promise.resolve({ error: false, result: [] })
+      }))
+      renderController(OrderDetails, {
+        orderId: 101, orderAssingId: 31, preserveOrderLoadErrorCodes: true, disableMessages: true
+      })
+      await waitFor(() => expect(assignments).toHaveLength(1))
+      let second
+      act(() => { second = lastControllerProps.getOrder() })
+      await waitFor(() => expect(assignments).toHaveLength(2))
+      await act(async () => {
+        assignments[0]({ error: true, result: ['Assignment unavailable'], error_codes: ['guest_access.expired'] })
+      })
+      expect(lastControllerProps.order.error).toEqual(['Assignment unavailable'])
+      expect(lastControllerProps.order.loadErrorCodes).toBeNull()
+      await act(async () => {
+        assignments[1]({ error: false, result: { id: 101, business_id: 5, status: 1 } })
+        await second
+      })
+      expect(lastControllerProps.order.order.id).toBe(101)
+    })
+  })
+
   it('asks for the messages of the order once it has loaded', async () => {
     renderController(OrderDetails, { orderId: 101 })
     await waitFor(() => {
@@ -288,6 +409,88 @@ describe('OrderDetails', () => {
       await lastControllerProps.updateDriverPosition({ lat: 10, lng: 20 })
     })
     expect(orders.mockDriverLocationsSave).toHaveBeenCalledWith({ lat: 10, lng: 20 })
+  })
+
+  describe('logistic request notice opt-in', () => {
+    const setup = async (props = {}) => {
+      renderController(OrderDetails, { orderId: 101, order: orders.sampleOrder, ...props })
+    }
+
+    it.each([[1, true], [2, false]])('formats status %s using only the PUT result', async (status, accepted) => {
+      const formatLogisticRequestNotice = vi.fn(() => 'formatted notice')
+      await setup({ formatLogisticRequestNotice })
+      const request = { id: 900, type: 'order', order_id: 123, order: { id: 123 } }
+      global.fetch.mockResolvedValueOnce({ json: async () => ({ error: false, result: request }) })
+      let result
+      await act(async () => { result = await lastControllerProps.handleClickLogisticOrder(status, 77, { id: 77, order: { id: 101 } }) })
+      expect(formatLogisticRequestNotice).toHaveBeenCalledTimes(1)
+      expect(formatLogisticRequestNotice).toHaveBeenCalledWith({ accepted, request })
+      expect(orders.mockShowToast).toHaveBeenCalledWith(undefined, 'formatted notice')
+      expect(mockTranslate).not.toHaveBeenCalled()
+      expect(result.error).toBe(false)
+    })
+
+    describe.each([
+      [1, 'Delivery request accepted'],
+      [2, 'Delivery request declined']
+    ])('after a successful PUT for status %s', (status, notice) => {
+      it.each([
+        ['throws', () => { throw new Error('translation failed') }],
+        ['returns a non-string', () => 123],
+        ['returns an empty string', () => ''],
+        ['returns a whitespace-only string', () => '  ']
+      ])('keeps the successful outcome and shows the generic notice when the formatter %s', async (_case, formatter) => {
+        const formatLogisticRequestNotice = vi.fn(formatter)
+        await setup({ formatLogisticRequestNotice })
+        const request = { id: 900, type: 'order', order_id: 123, order: { id: 123 } }
+        global.fetch.mockResolvedValueOnce({ json: async () => ({ error: false, result: request }) })
+        const localRequest = { id: 77, order: { id: 101 } }
+        mockTranslate.mockClear()
+        const originalProject = orders.mockOrdering.project
+        orders.mockOrdering.project = 'quickiedelivery'
+        let result
+        try {
+          await act(async () => { result = await lastControllerProps.handleClickLogisticOrder(status, 77, localRequest) })
+        } finally {
+          orders.mockOrdering.project = originalProject
+        }
+
+        expect(result).toEqual(status === 1
+          ? { error: false, order: localRequest.order, orderIds: [101], defaultEta: 10 }
+          : { error: false })
+        expect(formatLogisticRequestNotice).toHaveBeenCalledExactlyOnceWith({ accepted: status === 1, request })
+        expect(orders.mockShowToast.mock.calls.map(([, message]) => message)).toEqual([notice])
+        expect(mockTranslate.mock.calls).toEqual(status === 1 ? [['LOGISTIC_DEFAULT_ETA_TIME', '10']] : [])
+        expect(orders.mockOrderSave.mock.calls).toEqual(status === 1 ? [[{ delivered_in: 10, id: 101 }]] : [])
+      })
+    })
+
+    it.each([[1, 'Your accepted the order number 77'], [2, 'Your rejected the order number 77']])('preserves the legacy notice for status %s', async (status, notice) => {
+      await setup()
+      await act(async () => { await lastControllerProps.handleClickLogisticOrder(status, 77, { id: 77, order: { id: 101 } }) })
+      expect(orders.mockShowToast).toHaveBeenCalledWith(undefined, notice)
+    })
+
+    it.each([[1], [2]])('does not format a failed request for status %s', async (status) => {
+      const formatLogisticRequestNotice = vi.fn()
+      await setup({ formatLogisticRequestNotice })
+      global.fetch.mockResolvedValueOnce({ json: async () => ({ error: true, result: 'request failed' }) })
+      let result
+      await act(async () => { result = await lastControllerProps.handleClickLogisticOrder(status, 77, { id: 77, order: { id: 101 } }) })
+      expect(formatLogisticRequestNotice).not.toHaveBeenCalled()
+      expect(orders.mockShowToast).toHaveBeenCalledWith(undefined, 'request failed')
+      expect(result).toEqual({ error: true, result: 'request failed' })
+    })
+
+    it('does not format a transport failure', async () => {
+      const formatLogisticRequestNotice = vi.fn()
+      await setup({ formatLogisticRequestNotice })
+      global.fetch.mockRejectedValueOnce(new Error('offline'))
+      let result
+      await act(async () => { result = await lastControllerProps.handleClickLogisticOrder(1, 77, { id: 77 }) })
+      expect(formatLogisticRequestNotice).not.toHaveBeenCalled()
+      expect(result).toEqual({ error: true, result: 'offline' })
+    })
   })
 
   it('rejects logistic assign request', async () => {
