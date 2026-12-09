@@ -82,7 +82,7 @@ describe('LoginForm sign in', () => {
       expect(signIn.mockAuth).toHaveBeenCalledTimes(1)
       expect(signIn.mockAuth).toHaveBeenCalledWith(
         { email: 'driver@test.com', password: 'secret' },
-        { headers: { 'X-App-X': 'app', 'X-INTERNAL-PRODUCT-X': 'driver_app' } }
+        { headers: { 'X-APP-X': 'app', 'X-INTERNAL-PRODUCT-X': 'driver_app' } }
       )
       expect(signIn.mockLogin).toHaveBeenCalledWith({ user: signIn.okResult, token: 'tok-7' })
       expect(handleSuccessLogin).toHaveBeenCalledWith(signIn.okResult)
@@ -91,6 +91,29 @@ describe('LoginForm sign in', () => {
         { loading: false, result: { error: false } },
         { loading: true, result: { error: false } }
       ])
+    })
+
+    it('names the app header as the SDK does, so the request carries it once', async () => {
+      mount()
+      await act(async () => { await last.handleButtonLoginClick(credentials) })
+
+      const headers = signIn.mockAuth.mock.calls[0][1].headers
+      expect(Object.keys(headers).filter((name) => name.toLowerCase() === 'x-app-x')).toEqual(['X-APP-X'])
+    })
+
+    it('keeps the codes of a refusal next to its sentence', async () => {
+      signIn.mockAuth.mockResolvedValueOnce({
+        content: { error: true, result: ['This account belongs to a business.'], error_codes: ['plugin.prehook_refused'] }
+      })
+      mount()
+      let ok
+      await act(async () => { ok = await last.handleButtonLoginClick(credentials) })
+
+      expect(ok).toBe(false)
+      expect(formStates[formStates.length - 1]).toEqual({
+        loading: false,
+        result: { error: true, result: ['This account belongs to a business.'], error_codes: ['plugin.prehook_refused'] }
+      })
     })
 
     it('reports a wrong password as before', async () => {

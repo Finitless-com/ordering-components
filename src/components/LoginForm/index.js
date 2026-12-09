@@ -144,7 +144,7 @@ export const LoginForm = (props) => {
    */
   const handleLoginClick = async (values) => {
     const headers = {
-      'X-App-X': ordering?.appId,
+      'X-APP-X': ordering?.appId,
       'X-INTERNAL-PRODUCT-X': ordering?.appInternalName
     }
     if (handleCustomLogin) {
@@ -226,7 +226,7 @@ export const LoginForm = (props) => {
       }
 
       // Don't send Bearer token on login - ordering instance may have stale token from previous session
-      const { content: { error, result } } = await requestAuth(_credentials, headers)
+      const { content: { error, result, error_codes: errorCodes } } = await requestAuth(_credentials, headers)
 
       if (isReCaptchaEnable && window?.grecaptcha) {
         _credentials.recaptcha_type === 'v2' && window.grecaptcha.reset()
@@ -269,7 +269,8 @@ export const LoginForm = (props) => {
       setFormState({
         result: {
           error,
-          result
+          result,
+          ...(Array.isArray(errorCodes) ? { error_codes: errorCodes } : {})
         },
         loading: false
       })
