@@ -16,7 +16,7 @@ permissions:
 jobs:
   quality-gate:
     name: CI Quality Gate
-    runs-on: namespace-profile-ordering-co-small
+    runs-on: ubicloud-standard-2
     steps:
       - uses: actions/checkout@v4
       - name: Detect package manager
