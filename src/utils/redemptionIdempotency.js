@@ -32,13 +32,16 @@ export const getRedemptionStorageKey = (userId, fingerprint) => `${STORAGE_PREFI
 
 /**
  * True when the key of a failed attempt must be kept and sent again: the outcome is unknown
- * (network error, timeout, nothing readable), the server failed (5xx) or the API asked to retry.
+ * (network error, timeout, nothing readable), the server failed (5xx), the request was refused
+ * before being processed (408, 429) or the API asked to retry.
  * Any other answer is a verdict, so the key is dropped.
  * @param {{ status?: number|null, errorCode?: string|null, networkError?: boolean }} failure
  */
 export const shouldKeepRedemptionKey = ({ status, errorCode, networkError } = {}) => {
   if (networkError) return true
   if (Number(status) >= 500) return true
+  // Timed out or rate limited before the API looked at it: not a verdict either
+  if ([408, 429].includes(Number(status))) return true
   return RETRYABLE_ERROR_CODES.includes(errorCode)
 }
 

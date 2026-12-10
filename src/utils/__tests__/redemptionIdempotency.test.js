@@ -38,6 +38,11 @@ describe('redemptionIdempotency', () => {
       expect(shouldKeepRedemptionKey({ status: 400, errorCode: 'redemption.code_unavailable' })).toBe(true)
     })
 
+    it('keeps the key when the request was refused before being processed (timeout, rate limit)', () => {
+      expect(shouldKeepRedemptionKey({ status: 408 })).toBe(true)
+      expect(shouldKeepRedemptionKey({ status: 429 })).toBe(true)
+    })
+
     it('drops the key on any other refusal', () => {
       expect(shouldKeepRedemptionKey({ status: 400, errorCode: 'wallet.insufficient_balance' })).toBe(false)
       expect(shouldKeepRedemptionKey({ status: 404, errorCode: 'platform_product.not_found' })).toBe(false)
