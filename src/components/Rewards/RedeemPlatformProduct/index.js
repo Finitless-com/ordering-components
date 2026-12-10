@@ -2,9 +2,11 @@ import React, { useMemo, useRef, useState } from 'react'
 import PropTypes from 'prop-types'
 import { useSession } from '../../../contexts/SessionContext'
 import { useApi } from '../../../contexts/ApiContext'
+import { useConfig } from '../../../contexts/ConfigContext'
 import { useEvent } from '../../../contexts/EventContext'
 import { useWebsocket } from '../../../contexts/WebsocketContext'
 import { WebStrategy } from '../../../webStrategy'
+import { canRedeemRewards } from '../../../utils/pointsRedemptionMode'
 import {
   createMemoryStrategy,
   createRedemptionKeyStore,
@@ -16,6 +18,8 @@ export const REDEMPTION_ERROR_CODES = {
   WALLET_FEATURE_DISABLED: 'wallet.feature_disabled',
   WALLET_DISABLED: 'wallet.disabled',
   WALLET_CREDIT_POINT_DISABLED: 'wallet.credit_point_disabled',
+  /** Not from the API: the project's `wallet_credit_point_redemption_mode` is `cart`, so no request is sent. */
+  REWARDS_REDEMPTION_DISABLED: 'wallet.rewards_redemption_disabled',
   WALLET_NOT_FOUND: 'wallet.not_found',
   WALLET_LOCKED: 'wallet.locked',
   WALLET_INSUFFICIENT_BALANCE: 'wallet.insufficient_balance',
@@ -67,7 +71,9 @@ export const RedeemPlatformProduct = (props) => {
   const [{ token, user }] = useSession()
   const [ordering] = useApi()
   const socket = useWebsocket()
+  const [{ configs }] = useConfig()
   const [events] = useEvent()
+  const rewardsEnabled = canRedeemRewards(configs)
 
   const [redeemState, setRedeemState] = useState(initialState)
   const inFlightRef = useRef(null)
@@ -171,6 +177,11 @@ export const RedeemPlatformProduct = (props) => {
    * @param {{ product: object|number, recipientEmail?: string, transferable?: boolean }} values
    */
   const handleRedeem = (values) => {
+    if (!rewardsEnabled) {
+      const failure = { error: ['Rewards redemption is disabled'], errorCode: REDEMPTION_ERROR_CODES.REWARDS_REDEMPTION_DISABLED, canRetry: false }
+      setRedeemState({ ...initialState, state: 'error', ...failure })
+      return Promise.resolve({ error: true, result: failure.error, errorCode: failure.errorCode })
+    }
     if (inFlightRef.current) return inFlightRef.current
     inFlightRef.current = send(values || {}).finally(() => {
       inFlightRef.current = null
@@ -189,6 +200,7 @@ export const RedeemPlatformProduct = (props) => {
       {UIComponent && (
         <UIComponent
           {...props}
+          rewardsEnabled={rewardsEnabled}
           redeemState={redeemState}
           handleRedeem={handleRedeem}
           handleReset={handleReset}

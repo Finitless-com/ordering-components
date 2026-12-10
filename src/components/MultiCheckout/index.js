@@ -7,6 +7,8 @@ import { useSession } from '../../contexts/SessionContext'
 import { useToast, ToastType } from '../../contexts/ToastContext'
 import { useLanguage } from '../../contexts/LanguageContext'
 import { useWebsocket } from '../../contexts/WebsocketContext'
+import { useConfig } from '../../contexts/ConfigContext'
+import { canPayWithPoints } from '../../utils/pointsRedemptionMode'
 import { isBlockingApplePayConfirmError } from '../../utils/applePayConfirm'
 import { getPlaceAmount } from '../../utils/placeAmount'
 import { useReferral } from '../../contexts/ReferralContext'
@@ -40,6 +42,8 @@ export const MultiCheckout = (props) => {
    * Session content
    */
   const [{ token }] = useSession()
+  const [{ configs }] = useConfig()
+  const pointsPaymentEnabled = canPayWithPoints(configs)
   const [, { getReferralCode, consumeReferralCode }] = useReferral()
   const [updatingReferralDiscount, setUpdatingReferralDiscount] = useState(false)
   const [referralAttribution, setReferralAttribution] = useState(null)
@@ -259,6 +263,8 @@ export const MultiCheckout = (props) => {
   }
 
   const handleSelectWallet = async (isChecked, wallet) => {
+    // points can only redeem rewards (not pay a cart) in this project; removing a wallet stays allowed
+    if (isChecked && !pointsPaymentEnabled && wallet?.type === 'credit_point') return
     setWalletState({ ...walletState, loading: true, error: null })
     const url = isChecked
       ? `${ordering.root}/cart_groups/${cartGroup?.result?.uuid}/wallets`
@@ -562,6 +568,7 @@ export const MultiCheckout = (props) => {
           referralAttribution={referralAttribution}
           handleUseReferralDiscountChange={handleUseReferralDiscountChange}
           walletState={walletState}
+          canPayWithPoints={pointsPaymentEnabled}
           totalCartsFee={totalCartsFee}
           cartsInvalid={cartsInvalid}
           checkoutFieldsState={checkoutFieldsState}

@@ -3,7 +3,7 @@ import { waitFor, act } from '@testing-library/react'
 import { renderController, lastControllerProps } from '../../../../__tests__/helpers/renderController'
 import { createMemoryStrategy } from '../../../../utils/redemptionIdempotency'
 
-const ctx = vi.hoisted(() => ({ emit: null }))
+const ctx = vi.hoisted(() => ({ emit: null, configs: {} }))
 
 vi.mock('../../../../contexts/EventContext', async (importOriginal) => {
   const actual = await importOriginal()
@@ -11,6 +11,9 @@ vi.mock('../../../../contexts/EventContext', async (importOriginal) => {
 })
 vi.mock('../../../../contexts/SessionContext', () => ({
   useSession: () => [{ auth: true, token: 'tok', user: { id: 8 } }]
+}))
+vi.mock('../../../../contexts/ConfigContext', () => ({
+  useConfig: () => [{ configs: ctx.configs }]
 }))
 vi.mock('../../../../contexts/ApiContext', () => ({
   useApi: () => [{ root: 'https://api.test', appId: 'app', appInternalName: 'web' }]
@@ -41,6 +44,7 @@ describe('RedeemPlatformProduct', () => {
 
   beforeEach(() => {
     ctx.emit = vi.fn()
+    ctx.configs = { wallet_credit_point_redemption_mode: { value: 'rewards' } }
     strategy = createMemoryStrategy()
     global.fetch = vi.fn()
   })
@@ -240,5 +244,25 @@ describe('RedeemPlatformProduct', () => {
     await redeem()
     act(() => lastControllerProps.handleReset())
     expect(lastControllerProps.redeemState.state).toBe('idle')
+  })
+
+  it('redeems in both mode', async () => {
+    ctx.configs = { wallet_credit_point_redemption_mode: { value: 'both' } }
+    fetch.mockResolvedValue(okEnvelope())
+    mount()
+    expect(lastControllerProps.rewardsEnabled).toBe(true)
+    await redeem()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([['cart'], [undefined]])('refuses without calling the API in %s mode', async (mode) => {
+    ctx.configs = mode ? { wallet_credit_point_redemption_mode: { value: mode } } : {}
+    mount()
+    expect(lastControllerProps.rewardsEnabled).toBe(false)
+    let result
+    await act(async () => { result = await lastControllerProps.handleRedeem({ product }) })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ error: true, errorCode: 'wallet.rewards_redemption_disabled' })
+    expect(lastControllerProps.redeemState).toMatchObject({ state: 'error', errorCode: 'wallet.rewards_redemption_disabled', canRetry: false })
   })
 })

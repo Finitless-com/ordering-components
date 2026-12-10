@@ -5,6 +5,7 @@ import { useApi } from '../../../contexts/ApiContext'
 import { useConfig } from '../../../contexts/ConfigContext'
 import { useEvent } from '../../../contexts/EventContext'
 import { useWebsocket } from '../../../contexts/WebsocketContext'
+import { canRedeemRewards } from '../../../utils/pointsRedemptionMode'
 
 const REWARD_TYPES = ['coupon', 'gift_card']
 
@@ -13,6 +14,8 @@ const REWARD_TYPES = ['coupon', 'gift_card']
  * `products` has only enabled coupons / gift cards with `points_price` > 0 (coupons only when the
  * project has the advanced offers module); a coupon's `businesses` comes as the API sends it
  * (`[{ id, name, slug }]`, or null for all stores).
+ * When the project's `wallet_credit_point_redemption_mode` is `cart` the catalogue is not requested:
+ * `rewardsEnabled` is false and `products` is empty (only the points balance is read).
  */
 /** Page size of the catalogue requests (the API caps it at 50) and the most pages read */
 const CATALOG_PAGE_SIZE = 50
@@ -32,6 +35,7 @@ export const RewardsCatalog = (props) => {
   const catalogRequestRef = useRef(0)
   const walletRequestRef = useRef(0)
 
+  const rewardsEnabled = canRedeemRewards(configs)
   const advancedOffersEnabled = ['1', 1, true].includes(configs?.advanced_offers_module?.value)
 
   const getRequestOptions = () => ({
@@ -93,15 +97,21 @@ export const RewardsCatalog = (props) => {
     }
   }
 
-  const reload = () => Promise.all([getProducts(), getPointsWallet()])
+  const reload = () => Promise.all([
+    rewardsEnabled ? getProducts() : Promise.resolve(),
+    getPointsWallet()
+  ])
 
-  const products = useMemo(() => catalog.rawProducts.filter(product => (
-    product &&
-    ![false, 0, '0'].includes(product.enabled) &&
-    REWARD_TYPES.includes(product.type) &&
-    Number(product.points_price) > 0 &&
-    (product.type !== 'coupon' || advancedOffersEnabled)
-  )), [catalog.rawProducts, advancedOffersEnabled])
+  const products = useMemo(() => {
+    if (!rewardsEnabled) return []
+    return catalog.rawProducts.filter(product => (
+      product &&
+      ![false, 0, '0'].includes(product.enabled) &&
+      REWARD_TYPES.includes(product.type) &&
+      Number(product.points_price) > 0 &&
+      (product.type !== 'coupon' || advancedOffersEnabled)
+    ))
+  }, [catalog.rawProducts, advancedOffersEnabled, rewardsEnabled])
 
   const balance = Number(walletState.wallet?.balance) || 0
 
@@ -111,7 +121,7 @@ export const RewardsCatalog = (props) => {
   useEffect(() => {
     if (!auth || !user?.id) return
     reload()
-  }, [auth, user?.id])
+  }, [auth, user?.id, rewardsEnabled])
 
   useEffect(() => {
     // After a redemption the balance changed
@@ -128,8 +138,9 @@ export const RewardsCatalog = (props) => {
         <UIComponent
           {...props}
           products={products}
-          loading={catalog.loading}
-          error={catalog.error}
+          rewardsEnabled={rewardsEnabled}
+          loading={rewardsEnabled && catalog.loading}
+          error={rewardsEnabled ? catalog.error : null}
           reload={reload}
           pointsWallet={walletState.wallet}
           balance={balance}

@@ -127,6 +127,11 @@ import {
   sortProductsBySubcategoryRank,
   sortSubcategoriesByRank
 } from '../src/utils/subcategoryProductSort'
+import {
+  getPointsRedemptionMode,
+  canRedeemRewards,
+  canPayWithPoints
+} from '../src/utils/pointsRedemptionMode'
 import { CODES } from '../src/constants/code-numbers'
 import { TIMEZONES, createDayjsWithTimezone } from '../src/constants/timezones'
 import { useSchoolStudents } from '../src/hooks/useSchoolStudents'
@@ -299,6 +304,9 @@ export {
   buildSubcategoryRankMap,
   sortProductsBySubcategoryRank,
   sortSubcategoriesByRank,
+  getPointsRedemptionMode,
+  canRedeemRewards,
+  canPayWithPoints,
   useSchoolStudents,
   useCartStudent,
   useSchools,

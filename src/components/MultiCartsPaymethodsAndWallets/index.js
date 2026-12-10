@@ -4,6 +4,8 @@ import { useApi } from '../../contexts/ApiContext'
 import { useSession } from '../../contexts/SessionContext'
 import { useWebsocket } from '../../contexts/WebsocketContext'
 import { useOrder } from '../../contexts/OrderContext'
+import { useConfig } from '../../contexts/ConfigContext'
+import { canPayWithPoints } from '../../utils/pointsRedemptionMode'
 
 /**
  * Component to manage Multi carts paymethods and wallets behavior without UI component
@@ -25,6 +27,10 @@ export const MultiCartsPaymethodsAndWallets = (props) => {
   const socket = useWebsocket()
   const [{ token, user }] = useSession()
   const [orderState, { setStateValues, refreshOrderOptions }] = useOrder()
+  const [{ configs }] = useConfig()
+  const pointsPaymentEnabled = canPayWithPoints(configs)
+  // points can only redeem rewards (not pay a cart) in this project
+  const isPayableWallet = (wallet) => pointsPaymentEnabled || wallet?.type !== 'credit_point'
 
   const [cartsUuids, setCartsUuids] = useState([])
   const [businessIds, setBusinessIds] = useState([])
@@ -73,7 +79,7 @@ export const MultiCartsPaymethodsAndWallets = (props) => {
         setPaymethodsAndWallets({
           loading: false,
           paymethods: content.result?.paymethods || [],
-          wallets: content.result?.wallets || [],
+          wallets: (content.result?.wallets || []).filter(isPayableWallet),
           error: null
         })
       } else {
@@ -134,7 +140,7 @@ export const MultiCartsPaymethodsAndWallets = (props) => {
       let wallets = []
       if (!error) {
         const loyaltyPlans = resLoyalty.result
-        wallets = result.map(wallet => {
+        wallets = result.filter(isPayableWallet).map(wallet => {
           const redemptionRate = getRedemptionRate(wallet, loyaltyPlans)
           if (redemptionRate === false) {
             wallet.valid = false
@@ -209,12 +215,12 @@ export const MultiCartsPaymethodsAndWallets = (props) => {
   useEffect(() => {
     if (loyaltyPlansState && loyaltyPlansState?.loading) return
     getUserWallets()
-  }, [loyaltyPlansState])
+  }, [loyaltyPlansState, pointsPaymentEnabled])
 
   useEffect(() => {
     if (!cartsUuids.length) return
     getPaymethodsAndWallets()
-  }, [JSON.stringify(cartsUuids), JSON.stringify(businessIds)])
+  }, [JSON.stringify(cartsUuids), JSON.stringify(businessIds), pointsPaymentEnabled])
 
   useEffect(() => {
     if (individualWalletsCarts?.length > 0) {
@@ -242,6 +248,7 @@ export const MultiCartsPaymethodsAndWallets = (props) => {
           businessIds={businessIds}
           paymethodsAndWallets={paymethodsAndWallets}
           walletsState={walletsState}
+          canPayWithPoints={pointsPaymentEnabled}
         />
       )}
     </>

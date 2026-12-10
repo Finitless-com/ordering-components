@@ -165,6 +165,11 @@ import {
   getMaxPreorderDays,
   isWalletEnabled
 } from './utils/configHelpers'
+import {
+  getPointsRedemptionMode,
+  canRedeemRewards,
+  canPayWithPoints
+} from './utils/pointsRedemptionMode'
 
 import {
   Appointments,
@@ -434,6 +439,9 @@ export {
   getDateTimeFormats,
   getMaxPreorderDays,
   isWalletEnabled,
+  getPointsRedemptionMode,
+  canRedeemRewards,
+  canPayWithPoints,
   // School module
   useSchoolStudents,
   useCartStudent,

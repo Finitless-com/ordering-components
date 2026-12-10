@@ -48,7 +48,7 @@ describe('RewardsCatalog', () => {
 
   beforeEach(() => {
     ctx.handlers = {}
-    ctx.configs = { advanced_offers_module: { value: '1' } }
+    ctx.configs = { advanced_offers_module: { value: '1' }, wallet_credit_point_redemption_mode: { value: 'both' } }
     wallets = [{ id: 1, type: 'cash', balance: 5 }, { id: 2, type: 'credit_point', balance: 120 }]
     productsAnswer = { error: false, result: products }
     global.fetch = vi.fn(async (url) => {
@@ -90,7 +90,7 @@ describe('RewardsCatalog', () => {
     ['is off', { advanced_offers_module: { value: '0' } }],
     ['is missing', {}]
   ])('drops coupons when advanced_offers_module %s', async (_, configs) => {
-    ctx.configs = configs
+    ctx.configs = { ...configs, wallet_credit_point_redemption_mode: { value: 'both' } }
     renderController(RewardsCatalog)
     await waitFor(() => expect(lastControllerProps.loading).toBe(false))
     expect(lastControllerProps.products.map(product => product.id)).toEqual([3])
@@ -142,5 +142,27 @@ describe('RewardsCatalog', () => {
     wallets = [{ id: 2, type: 'credit_point', balance: 20 }]
     await act(async () => { ctx.handlers.platform_product_redeemed() })
     await waitFor(() => expect(lastControllerProps.balance).toBe(20))
+  })
+
+  it.each(['rewards', 'both'])('requests the catalogue in %s mode', async (mode) => {
+    ctx.configs = { ...ctx.configs, wallet_credit_point_redemption_mode: { value: mode } }
+    renderController(RewardsCatalog)
+    await waitFor(() => expect(lastControllerProps.loading).toBe(false))
+    expect(lastControllerProps.rewardsEnabled).toBe(true)
+    expect(lastControllerProps.products.map(product => product.id)).toEqual([1, 2, 3])
+  })
+
+  it.each([['cart'], [undefined]])('does not request the catalogue in %s mode, but reads the balance', async (mode) => {
+    ctx.configs = mode ? { wallet_credit_point_redemption_mode: { value: mode } } : {}
+    renderController(RewardsCatalog)
+    await waitFor(() => expect(lastControllerProps.walletLoading).toBe(false))
+    expect(lastControllerProps.rewardsEnabled).toBe(false)
+    expect(lastControllerProps.products).toEqual([])
+    expect(lastControllerProps.loading).toBe(false)
+    expect(lastControllerProps.error).toBeNull()
+    expect(lastControllerProps.balance).toBe(120)
+    expect(global.fetch.mock.calls.some(([url]) => url.includes('/platform_products'))).toBe(false)
+    await act(async () => { await lastControllerProps.reload() })
+    expect(global.fetch.mock.calls.some(([url]) => url.includes('/platform_products'))).toBe(false)
   })
 })
