@@ -14,6 +14,10 @@ const REWARD_TYPES = ['coupon', 'gift_card']
  * project has the advanced offers module); a coupon's `businesses` comes as the API sends it
  * (`[{ id, name, slug }]`, or null for all stores).
  */
+/** Page size of the catalogue requests (the API caps it at 50) and the most pages read */
+const CATALOG_PAGE_SIZE = 50
+const MAX_CATALOG_PAGES = 20
+
 export const RewardsCatalog = (props) => {
   const { UIComponent } = props
 
@@ -45,13 +49,26 @@ export const RewardsCatalog = (props) => {
     const requestId = ++catalogRequestRef.current
     try {
       setCatalog(prev => ({ ...prev, loading: true, error: null }))
-      const response = await fetch(`${ordering.root}/platform_products`, getRequestOptions())
-      const { error, result } = await response.json()
+      // Ask for the pages explicitly: a project with forced pagination would
+      // otherwise answer only the first page of the catalogue.
+      let rows = []
+      let failure = null
+      for (let page = 1; page <= MAX_CATALOG_PAGES; page++) {
+        const response = await fetch(`${ordering.root}/platform_products?page=${page}&page_size=${CATALOG_PAGE_SIZE}`, getRequestOptions())
+        const { error, result, pagination } = await response.json()
+        if (error) {
+          failure = result
+          break
+        }
+        rows = rows.concat(Array.isArray(result) ? result : [])
+        const totalPages = Number(pagination?.total_pages) || 1
+        if (page >= totalPages) break
+      }
       if (requestId !== catalogRequestRef.current) return
       setCatalog({
         loading: false,
-        rawProducts: !error && Array.isArray(result) ? result : [],
-        error: error ? result : null
+        rawProducts: failure ? [] : rows,
+        error: failure
       })
     } catch (err) {
       if (requestId !== catalogRequestRef.current) return

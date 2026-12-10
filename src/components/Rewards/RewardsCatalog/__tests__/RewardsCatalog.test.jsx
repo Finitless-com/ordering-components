@@ -62,7 +62,20 @@ describe('RewardsCatalog', () => {
     renderController(RewardsCatalog)
     await waitFor(() => expect(lastControllerProps.loading).toBe(false))
     expect(lastControllerProps.products.map(product => product.id)).toEqual([1, 2, 3])
-    expect(global.fetch.mock.calls.some(([url]) => url === 'https://api.test/platform_products')).toBe(true)
+    expect(global.fetch.mock.calls.some(([url]) => url === 'https://api.test/platform_products?page=1&page_size=50')).toBe(true)
+  })
+
+  it('reads every page of the catalogue', async () => {
+    global.fetch = vi.fn(async (url) => {
+      if (url.includes('/platform_products?page=1&')) return { json: async () => ({ error: false, result: [products[0]], pagination: { current_page: 1, total_pages: 2 } }) }
+      if (url.includes('/platform_products?page=2&')) return { json: async () => ({ error: false, result: [products[1]], pagination: { current_page: 2, total_pages: 2 } }) }
+      if (url.includes('/users/8/wallets')) return { json: async () => ({ error: false, result: wallets }) }
+      return { json: async () => ({ error: false, result: [] }) }
+    })
+    renderController(RewardsCatalog)
+    await waitFor(() => expect(lastControllerProps.loading).toBe(false))
+    expect(lastControllerProps.products.map(product => product.id)).toEqual([1, 2])
+    expect(global.fetch.mock.calls.filter(([url]) => url.includes('/platform_products')).length).toBe(2)
   })
 
   it('passes businesses through as the API sends them', async () => {
