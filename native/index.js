@@ -74,6 +74,9 @@ import { ProjectForm } from '../src/components/ProjectForm'
 import { PromotionsController } from '../src/components/PromotionsController'
 import { PurchaseGiftCard } from '../src/components/GiftCard/PurchaseGiftCard'
 import { RedeemGiftCard } from '../src/components/GiftCard/RedeemGiftCard'
+import { RedeemPlatformProduct } from '../src/components/Rewards/RedeemPlatformProduct'
+import { RedemptionsList } from '../src/components/Rewards/RedemptionsList'
+import { RewardsCatalog } from '../src/components/Rewards/RewardsCatalog'
 import { ResetPassword } from '../src/components/ResetPassword'
 import { ReviewCustomer } from '../src/components/ReviewCustomer'
 import { ReviewDriver } from '../src/components/ReviewDriver'
@@ -114,6 +117,7 @@ import { UtilsContext, UtilsProviders, useUtils } from '../src/contexts/UtilsCon
 import { ValidationFieldsContext, useValidationFields, ValidationFieldsProvider } from '../src/contexts/ValidationsFieldsContext'
 import { WebsocketContext, WebsocketProvider, useWebsocket } from '../src/contexts/WebsocketContext'
 import { OrderingContext, OrderingProvider } from './src/contexts/OrderingContext'
+import { NativeStrategy } from './src/NativeStrategy'
 import { ReferralContext, ReferralProvider, useReferral } from '../src/contexts/ReferralContext'
 import { ToastType, ToastContext, ToastProvider, useToast, useToastActions } from '../src/contexts/ToastContext'
 import { OrderingThemeContext, OrderingThemeProvider, useOrderingTheme } from '../src/contexts/OrderingThemeContext'
@@ -210,6 +214,9 @@ export {
   PromotionsController,
   PurchaseGiftCard,
   RedeemGiftCard,
+  RedeemPlatformProduct,
+  RedemptionsList,
+  RewardsCatalog,
   ResetPassword,
   ReviewCustomer,
   ReviewDriver,
@@ -264,6 +271,7 @@ export {
   useOrderActions,
   OrderingContext,
   OrderingProvider,
+  NativeStrategy,
   ReferralContext,
   ReferralProvider,
   useReferral,
