@@ -3,6 +3,8 @@ import { useApi } from '../../contexts/ApiContext'
 import { useSession } from '../../contexts/SessionContext'
 import { useOrder } from '../../contexts/OrderContext'
 import { useWebsocket } from '../../contexts/WebsocketContext'
+import { useConfig } from '../../contexts/ConfigContext'
+import { canPayWithPoints } from '../../utils/pointsRedemptionMode'
 
 export const PaymentOptionWallet = (props) => {
   const {
@@ -15,6 +17,8 @@ export const PaymentOptionWallet = (props) => {
   const socket = useWebsocket()
   const [orderState, { setStateValues }] = useOrder()
   const [{ token, user }] = useSession()
+  const [{ configs }] = useConfig()
+  const pointsPaymentEnabled = canPayWithPoints(configs)
 
   const [walletsState, setWalletsState] = useState({ result: [], loyaltyPlans: [], loading: true, error: null })
   const [loading, setLoading] = useState(false)
@@ -76,7 +80,8 @@ export const PaymentOptionWallet = (props) => {
       let wallets = []
       if (!error) {
         const loyaltyPlans = resLoyalty.result
-        wallets = result.map(wallet => {
+        // points can only redeem rewards (not pay a cart) in this project
+        wallets = result.filter(wallet => pointsPaymentEnabled || wallet.type !== 'credit_point').map(wallet => {
           const redemptionRate = getRedemptionRate(wallet, loyaltyPlans)
           if (redemptionRate === false) {
             wallet.valid = false
@@ -108,6 +113,7 @@ export const PaymentOptionWallet = (props) => {
   }
 
   const selectWallet = async (wallet) => {
+    if (!pointsPaymentEnabled && wallet?.type === 'credit_point') return
     try {
       setLoading(true)
       const response = await fetch(
@@ -175,7 +181,7 @@ export const PaymentOptionWallet = (props) => {
   useEffect(() => {
     if (loyaltyPlansState && loyaltyPlansState?.loading) return
     getWallets()
-  }, [loyaltyPlansState])
+  }, [loyaltyPlansState, pointsPaymentEnabled])
 
   return (
     <>
@@ -186,6 +192,7 @@ export const PaymentOptionWallet = (props) => {
           setErrorState={setErrorState}
           loading={loading}
           walletsState={walletsState}
+          canPayWithPoints={pointsPaymentEnabled}
           selectWallet={selectWallet}
           deletetWalletSelected={deletetWalletSelected}
         />

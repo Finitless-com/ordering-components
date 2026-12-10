@@ -78,6 +78,9 @@ import { PromotionsController } from './components/PromotionsController'
 import { PurchaseGiftCard } from './components/GiftCard/PurchaseGiftCard'
 import { Messages } from './components/Messages'
 import { RedeemGiftCard } from './components/GiftCard/RedeemGiftCard'
+import { RedeemPlatformProduct } from './components/Rewards/RedeemPlatformProduct'
+import { RedemptionsList } from './components/Rewards/RedemptionsList'
+import { RewardsCatalog } from './components/Rewards/RewardsCatalog'
 import { SearchOptions } from './components/SearchOptions'
 import { SendGiftCard } from './components/GiftCard/SendGiftCard'
 import { Sessions } from './components/Sessions'
@@ -162,6 +165,11 @@ import {
   getMaxPreorderDays,
   isWalletEnabled
 } from './utils/configHelpers'
+import {
+  getPointsRedemptionMode,
+  canRedeemRewards,
+  canPayWithPoints
+} from './utils/pointsRedemptionMode'
 
 import {
   Appointments,
@@ -289,6 +297,9 @@ export {
   ProjectForm,
   PurchaseGiftCard,
   RedeemGiftCard,
+  RedeemPlatformProduct,
+  RedemptionsList,
+  RewardsCatalog,
   SearchOptions,
   SendGiftCard,
   Sessions,
@@ -428,6 +439,9 @@ export {
   getDateTimeFormats,
   getMaxPreorderDays,
   isWalletEnabled,
+  getPointsRedemptionMode,
+  canRedeemRewards,
+  canPayWithPoints,
   // School module
   useSchoolStudents,
   useCartStudent,

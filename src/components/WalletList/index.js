@@ -177,8 +177,10 @@ export const WalletList = (props) => {
 
   useEffect(() => {
     events.on('gift_card_redeemed', getWallets)
+    events.on('platform_product_redeemed', getWallets)
     return () => {
       events.off('gift_card_redeemed', getWallets)
+      events.off('platform_product_redeemed', getWallets)
     }
   }, [])
 

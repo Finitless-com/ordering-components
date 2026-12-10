@@ -59,9 +59,11 @@ export const PurchaseGiftCard = (props) => {
       }
       const response = await fetch(`${ordering.root}/platform_products?where=${JSON.stringify(where)}`, requestOptions)
       const { error, result } = await response.json()
+      // Only gift cards go to a cart: a coupon (redeemed with points) is refused by the API there
+      const giftCards = Array.isArray(result) ? result.filter(product => product?.type === 'gift_card') : []
       setProductsListState({
         loading: false,
-        products: error ? [] : result,
+        products: error ? [] : giftCards,
         error: error ? result : null
       })
     } catch (error) {

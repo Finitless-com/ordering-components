@@ -53,6 +53,16 @@ describe('PurchaseGiftCard', () => {
     expect(lastControllerProps.productsListState.products).toHaveLength(1)
   })
 
+  it('never keeps a coupon, even if the API returns it', async () => {
+    const coupon = { id: 100, name: 'Reward coupon', type: 'coupon', points_price: 50 }
+    global.fetch = vi.fn(async () => ({
+      json: async () => ({ error: false, result: [coupon, upm.giftProduct] })
+    }))
+    renderController(PurchaseGiftCard, {})
+    await waitFor(() => expect(lastControllerProps.productsListState.loading).toBe(false))
+    expect(lastControllerProps.productsListState.products).toEqual([upm.giftProduct])
+  })
+
   it('goes to checkout when gift already in cart', async () => {
     renderController(PurchaseGiftCard, {
       handleCustomGoToCheckout: upm.mockHandleCustomGoToCheckout

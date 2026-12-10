@@ -50,11 +50,17 @@ vi.mock('../../../contexts/ReferralContext', () => ({
   }]
 }))
 
+const cfg = vi.hoisted(() => ({ configs: {} }))
+vi.mock('../../../contexts/ConfigContext', () => ({
+  useConfig: () => [{ configs: cfg.configs }]
+}))
+
 import { MultiCheckout } from '../index'
 
 describe('MultiCheckout', () => {
   beforeEach(() => {
     cart.reset()
+    cfg.configs = {}
     referral.getReferralCode.mockResolvedValue(null)
     referral.consumeReferralCode.mockResolvedValue(undefined)
   })
@@ -357,6 +363,32 @@ describe('MultiCheckout', () => {
       expect(lastControllerProps.checkoutFieldsState.loaded).toBe(false)
       // `failed` is the signal that does not depend on the API's message
       expect(lastControllerProps.checkoutFieldsState.failed).toBe(true)
+    })
+  })
+
+  describe('applying a wallet to the cart group', () => {
+    const walletCalls = () => global.fetch.mock.calls.filter(([url, options]) => url.includes('/cart_groups/group-uuid-1/wallets') && options?.method === 'POST')
+
+    it.each(['cart', 'both', undefined])('applies the points wallet in %s mode', async (mode) => {
+      cfg.configs = mode ? { wallet_credit_point_redemption_mode: { value: mode } } : {}
+      renderController(MultiCheckout, { cartUuid: 'group-uuid-1' })
+      await waitFor(() => expect(lastControllerProps.cartGroup.loading).toBe(false))
+      expect(lastControllerProps.canPayWithPoints).toBe(true)
+      await act(async () => { await lastControllerProps.handleSelectWallet(true, { id: 4, type: 'credit_point' }) })
+      expect(walletCalls()).toHaveLength(1)
+    })
+
+    it('does not apply the points wallet in rewards mode, but still applies cash and removes a wallet', async () => {
+      cfg.configs = { wallet_credit_point_redemption_mode: { value: 'rewards' } }
+      renderController(MultiCheckout, { cartUuid: 'group-uuid-1' })
+      await waitFor(() => expect(lastControllerProps.cartGroup.loading).toBe(false))
+      expect(lastControllerProps.canPayWithPoints).toBe(false)
+      await act(async () => { await lastControllerProps.handleSelectWallet(true, { id: 4, type: 'credit_point' }) })
+      expect(walletCalls()).toHaveLength(0)
+      await act(async () => { await lastControllerProps.handleSelectWallet(true, { id: 3, type: 'cash' }) })
+      expect(walletCalls()).toHaveLength(1)
+      await act(async () => { await lastControllerProps.handleSelectWallet(false, { id: 4, type: 'credit_point' }) })
+      expect(global.fetch.mock.calls.some(([url, options]) => url.endsWith('/cart_groups/group-uuid-1/wallets/4') && options?.method === 'DELETE')).toBe(true)
     })
   })
 })

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { waitFor } from '@testing-library/react'
+import { waitFor, act } from '@testing-library/react'
 import { renderController, lastControllerProps } from '../../../__tests__/helpers/renderController'
 
 const pay = vi.hoisted(() => {
@@ -71,5 +71,16 @@ describe('WalletList', () => {
     await waitFor(() => {
       expect(lastControllerProps.levelList.levels).toHaveLength(1)
     })
+  })
+
+  it('reloads wallets when a platform product is redeemed', async () => {
+    renderController(WalletList, { notFetchTransactionsInWallets: true })
+    await waitFor(() => expect(lastControllerProps.walletList.wallets).toHaveLength(1))
+    expect(pay.mockEventsOn).toHaveBeenCalledWith('platform_product_redeemed', expect.any(Function))
+    const walletCalls = () => global.fetch.mock.calls.filter(([url]) => url === 'https://api.test/users/8/wallets').length
+    const before = walletCalls()
+    const handler = pay.mockEventsOn.mock.calls.find(([name]) => name === 'platform_product_redeemed')[1]
+    await act(async () => { await handler() })
+    expect(walletCalls()).toBe(before + 1)
   })
 })

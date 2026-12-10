@@ -24,6 +24,11 @@ export {
   isWalletEnabled
 } from './configHelpers'
 export {
+  getPointsRedemptionMode,
+  canRedeemRewards,
+  canPayWithPoints
+} from './pointsRedemptionMode'
+export {
   deriveFreeDeliveryProgress,
   selectFreeDeliveryOffer
 } from './freeDeliveryProgress'
