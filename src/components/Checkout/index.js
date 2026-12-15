@@ -305,9 +305,15 @@ export const Checkout = (props) => {
         ...paymentOptions
       }
     }
-    if (options.returnUrl) {
-      payload.paymethod_data.success_url = options.returnUrl
-      payload.paymethod_data.cancel_url = options.returnUrl
+    // Where a redirect gateway sends the buyer back. Sent on every place, not
+    // only through changePaymethod: a retry with the same paymethod skips
+    // changePaymethod and the cart then holds the previous attempt's result,
+    // so the gateway got no success_url (ORD-3592). Falls back to the screen's
+    // returnUrl prop when the caller passes none.
+    const returnUrl = options.returnUrl ?? props.returnUrl
+    if (returnUrl) {
+      payload.paymethod_data.success_url = returnUrl
+      payload.paymethod_data.cancel_url = returnUrl
     }
     if (options.urlscheme) {
       payload.paymethod_data.urlscheme = options.urlscheme
@@ -925,6 +931,12 @@ Checkout.propTypes = {
    * Custom method to receive props from checkout page
    */
   handleCustomClick: PropTypes.func,
+  /**
+   * Where redirect gateways send the buyer back after paying. Sent as
+   * success_url/cancel_url on every place unless handlerClickPlaceOrder gets
+   * its own options.returnUrl
+   */
+  returnUrl: PropTypes.string,
   /**
    * onPlaceOrderClick, function to get click event and return business object after default behavior
    */

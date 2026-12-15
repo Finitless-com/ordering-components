@@ -127,6 +127,60 @@ describe('Checkout', () => {
     expect(cart.mockCartSet).not.toHaveBeenCalled()
   })
 
+  it('sends the returnUrl prop as success_url on a retry with the previous attempt as data', async () => {
+    const returnUrl = 'https://shop.test/checkout/cart-uuid-5'
+    renderController(Checkout, { businessId: 5, returnUrl })
+    await waitFor(() => expect(lastControllerProps.businessDetails.loading).toBe(false))
+    // A failed attempt left its result as the cart's paymethod_data
+    const previousAttempt = {
+      status: 2,
+      gateway: 'mercado_pago_checkout_pro',
+      result: { action: { type: 'redirect', redirect_url: 'https://mp.test/redirect' } },
+      data: {}
+    }
+    await lastControllerProps.handlerClickPlaceOrder(null, {}, null, null, {
+      paymethodId: 7,
+      gateway: 'mercado_pago_checkout_pro',
+      paymethod: { id: 7, gateway: 'mercado_pago_checkout_pro' },
+      data: previousAttempt
+    })
+    const payload = cart.mockPlaceCart.mock.calls.at(-1)[1]
+    expect(payload.paymethod_data).toEqual(expect.objectContaining({
+      success_url: returnUrl,
+      cancel_url: returnUrl
+    }))
+  })
+
+  it('prefers options.returnUrl over the returnUrl prop', async () => {
+    renderController(Checkout, { businessId: 5, returnUrl: 'https://shop.test/checkout/cart-uuid-5' })
+    await waitFor(() => expect(lastControllerProps.businessDetails.loading).toBe(false))
+    await lastControllerProps.handlerClickPlaceOrder(null, {}, null, null, {
+      paymethodId: 7,
+      gateway: 'mercado_pago_checkout_pro',
+      paymethod: { id: 7, gateway: 'mercado_pago_checkout_pro' },
+      data: {}
+    }, { returnUrl: 'myapp://checkout/cart-uuid-5', urlscheme: 'myapp' })
+    const payload = cart.mockPlaceCart.mock.calls.at(-1)[1]
+    expect(payload.paymethod_data).toEqual(expect.objectContaining({
+      success_url: 'myapp://checkout/cart-uuid-5',
+      cancel_url: 'myapp://checkout/cart-uuid-5',
+      urlscheme: 'myapp'
+    }))
+  })
+
+  it('sends no success_url when there is neither a returnUrl prop nor option', async () => {
+    renderController(Checkout, { businessId: 5 })
+    await waitFor(() => expect(lastControllerProps.businessDetails.loading).toBe(false))
+    await lastControllerProps.handlerClickPlaceOrder(null, {}, null, null, {
+      paymethodId: 3,
+      gateway: 'cash',
+      paymethod: { id: 3, gateway: 'cash' },
+      data: {}
+    })
+    const payload = cart.mockPlaceCart.mock.calls.at(-1)[1]
+    expect(payload.paymethod_data).not.toHaveProperty('success_url')
+  })
+
   it('stores a referral code on the cart and pays the discounted total', async () => {
     referral.getReferralCode.mockResolvedValue('REF123')
     const priced = {
