@@ -878,7 +878,7 @@ export const BusinessAndProductList = (props) => {
         setProductModal({
           ...(request ? { routeKey: request.key, product: null } : productModal),
           loading: false,
-          error: [e]
+          error: [e?.message || t('NETWORK_ERROR', 'Network error')]
         })
       }
     }
