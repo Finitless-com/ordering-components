@@ -517,6 +517,14 @@ describe('Checkout pending cart release', () => {
     expect(lastControllerProps.releasingPendingCart).toBe(false)
   })
 
+  it('releases a pending cart of the direct Mercado Pago gateway with the same body', async () => {
+    mockConfirmCart.mockResolvedValue({ error: false, result: { uuid: 'cart-uuid-5', status: 4 } })
+    await renderPendingCheckout({ paymethod_data: { gateway: 'mercado_pago_checkout_pro_direct', status: 2 } })
+    expect(lastControllerProps.isPendingCartReleasable).toBe(true)
+    await release()
+    expect(mockConfirmCart).toHaveBeenCalledWith('cart-uuid-5', releaseBody)
+  })
+
   it('reads the gateway from paymethod_data sent as a JSON string', async () => {
     await renderPendingCheckout({ paymethod_data: JSON.stringify(pendingPaymethodData) })
     expect(lastControllerProps.isPendingCartReleasable).toBe(true)
