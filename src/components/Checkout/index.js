@@ -17,7 +17,8 @@ import { normalizeReferralCode, referralAttributionSettled } from '../../utils/r
  * with the body to send to the confirm endpoint for each one
  */
 const releasablePendingCartGateways = {
-  mercado_pago_checkout_pro: { mercado_pago_data: { status: 'cancelled' } }
+  mercado_pago_checkout_pro: { mercado_pago_data: { status: 'cancelled' } },
+  mercado_pago_checkout_pro_direct: { mercado_pago_data: { status: 'cancelled' } }
 }
 
 const getPaymethodData = (cart) => {
