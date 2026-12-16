@@ -344,15 +344,23 @@ export const BusinessSearchList = (props) => {
       }
     }
     setCitiesState({ ...citiesState, loading: true })
-    const response = await fetch(`${ordering.root}/countries`, requestOptions)
-    const { result, error, pagination } = await response.json()
+    try {
+      const response = await fetch(`${ordering.root}/countries`, requestOptions)
+      const { result, error, pagination } = await response.json()
 
-    if (!error) {
+      if (!error) {
+        setCitiesState({
+          ...citiesState,
+          loading: false,
+          cities: result?.map(country => country?.cities).flat(),
+          pagination
+        })
+      }
+    } catch (err) {
       setCitiesState({
         ...citiesState,
         loading: false,
-        cities: result?.map(country => country?.cities).flat(),
-        pagination
+        error: err?.message
       })
     }
   }
