@@ -496,6 +496,23 @@ describe('BusinessAndProductList', () => {
       expect(lastControllerProps.productModal.product?.id).toBe(10)
       expect(lastControllerProps.notFound).toBeFalsy()
     })
+
+    it('keeps a text error, never the browser event, when the product request fails at the network', async () => {
+      menu.mockProductGet.mockRejectedValueOnce(new window.ProgressEvent('error'))
+      renderController(BusinessAndProductList, { ...baseProps, slug: undefined, isSlugRequired: true, product: { businessId: 5, categoryId: 1, id: 10 } })
+
+      await waitFor(() => expect(lastControllerProps.productModal.loading).toBe(false))
+      expect(lastControllerProps.productModal.error).toEqual(['Network error'])
+      expect(lastControllerProps.productModal.product).toBeNull()
+    })
+
+    it('keeps the message of a product request that fails with an Error', async () => {
+      menu.mockProductGet.mockRejectedValueOnce(new Error('Request timed out'))
+      renderController(BusinessAndProductList, { ...baseProps, slug: undefined, isSlugRequired: true, product: { businessId: 5, categoryId: 1, id: 10 } })
+
+      await waitFor(() => expect(lastControllerProps.productModal.loading).toBe(false))
+      expect(lastControllerProps.productModal.error).toEqual(['Request timed out'])
+    })
   })
 
   describe('isApp lazy product loading reads the fresh business', () => {

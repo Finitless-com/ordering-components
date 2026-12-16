@@ -5,7 +5,9 @@ import { renderController, lastControllerProps } from '../../../__tests__/helper
 const biz = vi.hoisted(() => {
   const h = require('../../../__tests__/helpers/businessDiscoveryTestHelpers')
   const api = h.createBusinessApiMocks(vi)
+  const state = { citiesHidden: true }
   const reset = () => {
+    state.citiesHidden = true
     vi.clearAllMocks()
     h.applyDefaultBusinessMockImplementations(vi, api)
     h.setupFetchMock(vi)
@@ -14,6 +16,7 @@ const biz = vi.hoisted(() => {
     ...api,
     mockOrdering: h.buildBusinessMockOrdering(vi, api),
     mockSocket: h.createBusinessMockSocket(vi),
+    state,
     reset,
     defaultOrderState: h.defaultOrderState
   }
@@ -32,7 +35,7 @@ vi.mock('../../../contexts/SessionContext', () => ({
 }))
 
 vi.mock('../../../contexts/OrderingThemeContext', () => ({
-  useOrderingTheme: () => [{ theme: { business_listing_view: { components: { cities: { hidden: true } } } } }]
+  useOrderingTheme: () => [{ theme: { business_listing_view: { components: { cities: { hidden: biz.state.citiesHidden } } } } }]
 }))
 
 vi.mock('../../../contexts/OrderContext', () => ({
@@ -101,5 +104,38 @@ describe('BusinessSearchList', () => {
       const product = lastControllerProps.businessesSearchList.businesses[0].categories[0].products[0]
       expect(product.name).toBe('Double Burger')
     })
+  })
+
+  it('loads cities on mount when the cities component is visible', async () => {
+    biz.state.citiesHidden = false
+    renderController(BusinessSearchList, { lazySearch: true })
+    await waitFor(() => {
+      expect(lastControllerProps.citiesState.cities).toEqual([{ id: 1, name: 'NYC' }])
+    })
+    expect(lastControllerProps.citiesState.loading).toBe(false)
+    expect(lastControllerProps.citiesState.error).toBe(null)
+  })
+
+  it('handles a network failure while loading cities', async () => {
+    biz.state.citiesHidden = false
+    const unhandled = []
+    const onUnhandled = (reason) => unhandled.push(reason)
+    process.on('unhandledRejection', onUnhandled)
+    const baseFetch = global.fetch
+    global.fetch = vi.fn((url, options) => String(url).includes('/countries')
+      ? Promise.reject(new TypeError('Network request failed'))
+      : baseFetch(url, options))
+    try {
+      renderController(BusinessSearchList, { lazySearch: true })
+      await waitFor(() => {
+        expect(lastControllerProps.citiesState.error).toBe('Network request failed')
+      })
+      expect(lastControllerProps.citiesState.loading).toBe(false)
+      expect(lastControllerProps.citiesState.cities).toEqual([])
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
   })
 })
