@@ -132,6 +132,10 @@ import {
   canRedeemRewards,
   canPayWithPoints
 } from '../src/utils/pointsRedemptionMode'
+import {
+  orderTypeRequiresAddress,
+  hasOrderAddress
+} from '../src/utils/orderTypeAddress'
 import { CODES } from '../src/constants/code-numbers'
 import { TIMEZONES, createDayjsWithTimezone } from '../src/constants/timezones'
 import { useSchoolStudents } from '../src/hooks/useSchoolStudents'
@@ -307,6 +311,8 @@ export {
   getPointsRedemptionMode,
   canRedeemRewards,
   canPayWithPoints,
+  orderTypeRequiresAddress,
+  hasOrderAddress,
   useSchoolStudents,
   useCartStudent,
   useSchools,
