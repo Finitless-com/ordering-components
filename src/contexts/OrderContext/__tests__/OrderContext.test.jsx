@@ -2449,6 +2449,48 @@ describe('OrderContext worker pickup and default order type', () => {
   })
 
   // SERGIO-1681: a write the customer's later change superseded answers late
+  describe('the local copy of the options when the type changes (ORD-3593)', () => {
+    const localWrites = () => strategy.setItem.mock.calls.filter(([key]) => key === 'options').map(([, value]) => value)
+    const withLocalOptions = (options) => strategy.getItem.mockImplementation(async key => key === 'options' ? options : null)
+
+    afterEach(() => { mocks.guest = false })
+
+    it('a session saves the type in the API and leaves no local copy', async () => {
+      renderProvider({ disableWorkerPickup: true })
+      await act(async () => { orderActions.setStateValues({ options: { type: 1 } }) })
+
+      await act(async () => { await orderActions.changeType(2) })
+
+      expect(orderState.options.type).toBe(2)
+      expect(savedTypes()).toEqual([2])
+      expect(localWrites()).toEqual([])
+    })
+
+    it('a session with local options still waiting keeps their type the same as the order', async () => {
+      const waiting = { type: 1, moment: null, address: { address: 'Main St 1', location: { lat: 1, lng: 2 } } }
+      withLocalOptions(waiting)
+      renderProvider({ disableWorkerPickup: true })
+      await act(async () => { orderActions.setStateValues({ options: { type: 1 } }) })
+
+      await act(async () => { await orderActions.changeType(2) })
+
+      expect(savedTypes()).toEqual([2])
+      expect(localWrites()).toEqual([{ ...waiting, type: 2 }])
+    })
+
+    it('a guest keeps the type in the local copy and saves nothing in the API', async () => {
+      mocks.guest = true
+      renderProvider({ disableWorkerPickup: true })
+      await act(async () => { orderActions.setStateValues({ options: { type: 1 } }) })
+
+      await act(async () => { await orderActions.changeType(2) })
+
+      expect(orderState.options.type).toBe(2)
+      expect(localWrites()).toEqual([expect.objectContaining({ type: 2 })])
+      expect(mocks.orderOptionsSave).not.toHaveBeenCalled()
+    })
+  })
+
   describe('a late answer to a superseded type write', () => {
     const deferred = () => {
       let finish
