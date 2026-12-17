@@ -222,17 +222,33 @@ export const UtilsProviders = ({ children, strategy }) => {
   const parseDistance = (distance, options = {}) => {
     distance = parseFloat(distance) || 0
     const unit = options?.unit || configState.configs.distance_unit?.value || 'KM'
+    const formatDistance = (value, label) => `${parseNumber(value, { ...options, decimal: options?.decimal || 1 })} ${label}`
+    const roundToTens = (value) => Math.round(value / 10) * 10
     if (unit.toUpperCase() === 'MI') {
       const dist = distance * 0.621371
       if (dist >= 1000) {
         return `${parseShortenDistance(dist)} ${t('MI', 'mi')}`
       }
-      return `${parseNumber(dist, options)} ${t('MI', 'mi')}`
+      if (Math.abs(dist) < 0.1) {
+        const feet = roundToTens(dist * 5280)
+        if (Math.abs(feet) < 528) {
+          return `${feet} ${t('FEET_SHORT', 'ft')}`
+        }
+        return formatDistance(Math.sign(feet) * 0.1, t('MI', 'mi'))
+      }
+      return formatDistance(dist, t('MI', 'mi'))
     } else {
       if (distance >= 1000) {
         return `${parseShortenDistance(distance)} ${t('KM', 'km')}`
       }
-      return `${parseNumber(distance, options)} ${t('KM', 'km')}`
+      if (Math.abs(distance) < 1) {
+        const meters = roundToTens(distance * 1000)
+        if (Math.abs(meters) < 1000) {
+          return `${meters} ${t('METERS_SHORT', 'm')}`
+        }
+        return formatDistance(meters / 1000, t('KM', 'km'))
+      }
+      return formatDistance(distance, t('KM', 'km'))
     }
   }
 
