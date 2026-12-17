@@ -768,7 +768,12 @@ export const OrderProvider = ({
     }
 
     const _options = { ...state.options, ...params }
-    await strategy.setItem('options', _options, true)
+    if (session.auth) {
+      const waiting = await strategy.getItem('options', true)
+      if (waiting) await strategy.setItem('options', { ...waiting, ...params }, true)
+    } else {
+      await strategy.setItem('options', _options, true)
+    }
     setState(prevState => ({
       ...prevState,
       options: _options
