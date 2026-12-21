@@ -1746,15 +1746,7 @@ export const OrderProvider = ({
       if (!error) {
         result.carts.forEach(cart => {
           state.carts = withoutCart(state.carts, `businessId:${cart.business_id}`)
-          const orderObject = {
-            id: cart.uuid,
-            business: { name: cart.business.name },
-            total: cart.total,
-            tax_total: cart.tax,
-            delivery_zone_price: cart.delivery_price,
-            business_id: cart.business_id
-          }
-          events.emit('order_placed', orderObject)
+          events.emit('order_placed', toPlacedOrder(cart))
         })
       } else {
         setAlert({ show: true, content: result, status: response?.status })
@@ -1880,6 +1872,7 @@ export const OrderProvider = ({
             events.emit('cart_updated', result)
           } else {
             state.carts = withoutCart(state.carts, `businessId:${cart.business_id}`)
+            events.emit('order_placed', toPlacedOrder(cart))
           }
         })
       }
