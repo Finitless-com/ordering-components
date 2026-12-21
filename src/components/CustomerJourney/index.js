@@ -10,6 +10,7 @@ import { toJourneyEvent } from '../../utils/journeyEvents'
 
 const CUSTOMER_LEVEL = 3
 const CART_EVENTS = ['product_added', 'cart_product_removed', 'checkout_started']
+const SESSION_EVENTS = ['singup_user', 'user_logged_in']
 
 const safe = (fn) => (...args) => {
   try {
@@ -94,6 +95,7 @@ export const CustomerJourney = ({ client, platform, baseProperties, buffer }) =>
     const current = latest.current
     if (!current.client || current.paused) return
     const [payload] = args
+    if (SESSION_EVENTS.includes(name) && isPaused(payload, null)) return
     if (name === 'store_viewed') learnStore(payload?.id, payload?.name)
     if (CART_EVENTS.includes(name)) args.forEach((arg) => learnStore(arg?.business_id, arg?.business?.name))
     if (name === 'singup_user') {
@@ -138,6 +140,7 @@ export const CustomerJourney = ({ client, platform, baseProperties, buffer }) =>
       let entries = []
       safe(() => { entries = latest.current.buffer?.drain() || [] })()
       if (Array.isArray(entries)) entries.forEach((entry) => safe(() => handle(entry.name, entry.args || [], entry.time))())
+      safe(syncIdentity)()
     }
     const listeners = JOURNEY_BUS_EVENTS.map((name) => {
       const listener = safe((...args) => handle(name, args))

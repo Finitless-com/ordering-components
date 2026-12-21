@@ -245,6 +245,45 @@ describe('CustomerJourney', () => {
     expect(client.identify).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['user_logged_in'],
+    ['singup_user']
+  ])('never identifies nor tracks a staff member whose %s arrives from an anonymous session', (busName) => {
+    const client = makeClient()
+    const { ref } = setup({ client })
+    ref.events.emit(busName, { id: 2, level: 0 })
+    expect(client.identify).not.toHaveBeenCalled()
+    expect(client.track).not.toHaveBeenCalled()
+  })
+
+  it('does not leave a buffered login identified when the session is logged out at start', () => {
+    const client = makeClient()
+    const buffer = {
+      drain: vi.fn(() => [{ name: 'user_logged_in', args: [{ id: 7, level: 3 }], time: 1000 }]),
+      stop: vi.fn()
+    }
+    const { ref } = setup({ client, buffer })
+    const identityCalls = callOrder(client).filter(([method]) => method !== 'track')
+    expect(identityCalls.slice(-2)).toEqual([
+      ['reset'],
+      ['register', { platform: 'web' }]
+    ])
+    client.track.mockClear()
+    ref.events.emit('store_list_viewed', { stores_count: 1 })
+    expect(client.track).toHaveBeenCalledWith('Store List Viewed', { stores_count: 1, order_type: 'delivery', currency: 'USD' })
+  })
+
+  it('ends identified as the session customer after a buffered login of another customer', () => {
+    mocks.session = { auth: true, user: { id: 9, level: 3 }, token: 't', loading: false }
+    const client = makeClient()
+    const buffer = {
+      drain: vi.fn(() => [{ name: 'user_logged_in', args: [{ id: 7, level: 3 }], time: 1000 }]),
+      stop: vi.fn()
+    }
+    setup({ client, buffer })
+    expect(client.identify).toHaveBeenLastCalledWith('9')
+  })
+
   it('sends the buffered entries with their time before any new event', () => {
     const client = makeClient()
     const buffer = {
