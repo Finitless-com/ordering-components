@@ -584,6 +584,24 @@ describe('OrderContext multi cart order_placed', () => {
     expect(placedEvents()).toEqual(placed)
   })
 
+  it('reports no placed order when the place leaves the payment incomplete', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    respond({ status: 'payment_incomplete', carts })
+
+    await act(async () => { await orderActions.placeMultiCarts({ paymethod_id: 1 }, 'group-uuid') })
+
+    expect(placedEvents()).toEqual([])
+  })
+
+  it('reports one placed order per cart when the place answers completed', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    respond({ status: 'completed', carts })
+
+    await act(async () => { await orderActions.placeMultiCarts({ paymethod_id: 1 }, 'group-uuid') })
+
+    expect(placedEvents()).toEqual(placed)
+  })
+
   it('keeps the cart uuid as the id when the cart carries no order', async () => {
     render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
     respond({ carts: [{ uuid: 'cart-9', business_id: 9, business: { name: 'Nine' } }] })

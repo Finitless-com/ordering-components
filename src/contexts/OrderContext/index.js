@@ -1746,7 +1746,9 @@ export const OrderProvider = ({
       if (!error) {
         result.carts.forEach(cart => {
           state.carts = withoutCart(state.carts, `businessId:${cart.business_id}`)
-          events.emit('order_placed', toPlacedOrder(cart))
+          if (result.status !== 'payment_incomplete') {
+            events.emit('order_placed', toPlacedOrder(cart))
+          }
         })
       } else {
         setAlert({ show: true, content: result, status: response?.status })
