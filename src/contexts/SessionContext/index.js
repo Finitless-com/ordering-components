@@ -4,6 +4,7 @@ import PropTypes from 'prop-types'
 import { useApi } from '../ApiContext'
 import { useToastActions, ToastType } from '../ToastContext'
 import { useLanguage } from '../LanguageContext'
+import { useEvent } from '../EventContext'
 import { getSessionStorageSyncDecision } from './getSessionStorageSyncDecision'
 import { getSessionCheckInterval } from './getSessionCheckInterval'
 /**
@@ -40,6 +41,7 @@ export const SessionProvider = ({ children, strategy, checkInterval = 2000 }) =>
   const [ordering] = useApi()
   const { showToast } = useToastActions()
   const [, t] = useLanguage()
+  const [events] = useEvent()
 
   // Keep stateRef in sync with state
   useEffect(() => {
@@ -91,7 +93,7 @@ export const SessionProvider = ({ children, strategy, checkInterval = 2000 }) =>
     }
   }
 
-  const login = (values) => trackSessionWrite(async () => {
+  const login = (values, options) => trackSessionWrite(async () => {
     await strategy.setItem('token', values?.token)
     await strategy.setItem('user', values?.user, true)
     if (values?.device_code) {
@@ -107,10 +109,15 @@ export const SessionProvider = ({ children, strategy, checkInterval = 2000 }) =>
     }
     stateRef.current = nextState
     setState(nextState)
+    if (!options?.silent) {
+      try {
+        events.emit('user_logged_in', values?.user)
+      } catch (err) {}
+    }
     return values?.user
   })
 
-  const logout = () => trackSessionWrite(async () => {
+  const logout = (options) => trackSessionWrite(async () => {
     await strategy.removeItem('token')
     await strategy.removeItem('user')
     await strategy.removeItem('device_code')
@@ -126,6 +133,11 @@ export const SessionProvider = ({ children, strategy, checkInterval = 2000 }) =>
       loading: false,
       device_code: null
     }))
+    if (!options?.silent) {
+      try {
+        events.emit('user_logged_out')
+      } catch (err) {}
+    }
   })
 
   const changeUser = async (user) => {
@@ -165,10 +177,10 @@ export const SessionProvider = ({ children, strategy, checkInterval = 2000 }) =>
           user: syncDecision.user,
           token: syncDecision.token,
           device_code: device_code || currentState.device_code
-        })
+        }, { silent: true })
       }
       if (syncDecision.action === 'logout') {
-        await logout()
+        await logout({ silent: true })
       }
     } catch (err) {
       setState(prevState => ({
