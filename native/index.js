@@ -103,6 +103,7 @@ import { UserVerification } from '../src/components/UserVerification'
 import { WalletList } from '../src/components/WalletList'
 import { MultiCartCreate } from '../src/components/MultiCartCreate'
 import { WebsocketStatus } from '../src/components/WebsocketStatus'
+import { CustomerJourney } from '../src/components/CustomerJourney'
 
 import { ApiContext, ApiProvider, useApi } from '../src/contexts/ApiContext'
 import { BusinessContext, BusinessProvider, useBusiness } from '../src/contexts/BusinessContext'
@@ -136,6 +137,9 @@ import {
   orderTypeRequiresAddress,
   hasOrderAddress
 } from '../src/utils/orderTypeAddress'
+import { createJourneyBuffer } from '../src/utils/journeyBuffer'
+import { mixpanelSettings } from '../src/utils/mixpanelSettings'
+import { JOURNEY_BUS_EVENTS } from '../src/utils/journeyBusEvents'
 import { CODES } from '../src/constants/code-numbers'
 import { TIMEZONES, createDayjsWithTimezone } from '../src/constants/timezones'
 import { useSchoolStudents } from '../src/hooks/useSchoolStudents'
@@ -251,6 +255,7 @@ export {
   WalletList,
   MultiCartCreate,
   WebsocketStatus,
+  CustomerJourney,
   // Contexts
   ApiContext,
   ApiProvider,
@@ -313,6 +318,9 @@ export {
   canPayWithPoints,
   orderTypeRequiresAddress,
   hasOrderAddress,
+  createJourneyBuffer,
+  mixpanelSettings,
+  JOURNEY_BUS_EVENTS,
   useSchoolStudents,
   useCartStudent,
   useSchools,

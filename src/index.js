@@ -139,6 +139,7 @@ import { StripeRedirectForm } from './components/PaymentOptionStripeRedirect/Str
 import { FloatingButton } from './components/FloatingButton'
 import { ResetPassword } from './components/ResetPassword'
 import { Analytics } from './components/Analitycs'
+import { CustomerJourney } from './components/CustomerJourney'
 import { AppleLogin } from './components/AppleLogin'
 import { ReCaptcha } from './components/ReCaptcha'
 import { ReviewCustomer } from './components/ReviewCustomer'
@@ -170,6 +171,9 @@ import {
   canRedeemRewards,
   canPayWithPoints
 } from './utils/pointsRedemptionMode'
+import { createJourneyBuffer } from './utils/journeyBuffer'
+import { mixpanelSettings } from './utils/mixpanelSettings'
+import { JOURNEY_BUS_EVENTS } from './utils/journeyBusEvents'
 
 import {
   Appointments,
@@ -337,6 +341,7 @@ export {
   ReviewProduct,
   ReviewDriver,
   Analytics,
+  CustomerJourney,
   ReCaptcha,
   MapView,
   UserVerification,
@@ -442,6 +447,9 @@ export {
   getPointsRedemptionMode,
   canRedeemRewards,
   canPayWithPoints,
+  createJourneyBuffer,
+  mixpanelSettings,
+  JOURNEY_BUS_EVENTS,
   // School module
   useSchoolStudents,
   useCartStudent,

@@ -143,11 +143,11 @@ All contexts live under `src/contexts/`. They are composed by `OrderingProvider`
 | Context | Hook | Purpose |
 |---------|------|---------|
 | ApiContext | `useApi()` | Ordering SDK instance + setLanguage/setOrdering |
-| SessionContext | `useSession()` | Auth, user, login/logout |
+| SessionContext | `useSession()` | Auth, user, login/logout; emits `user_logged_in` (the user) and `user_logged_out` |
 | OrderContext | `useOrder()` | Carts, order type, addresses, checkout state |
 | ConfigContext | `useConfig()` | Project configs from API |
 | LanguageContext | `useLanguage()` | `[state, t]` — translations dictionary + `t()` helper |
-| EventContext | `useEvent()` | Analytics/event bus |
+| EventContext | `useEvent()` | Analytics/event bus; the customer journey events are listed in `utils/journeyBusEvents` |
 | UtilsContext | `useUtils()` | Formatting helpers (price, date, distance…) |
 | ValidationsFieldsContext | `useValidationFields()` | Dynamic form validation rules |
 | SiteContext | `useSite()` | Site metadata |
@@ -161,6 +161,16 @@ All contexts live under `src/contexts/`. They are composed by `OrderingProvider`
 | BillingContext | — | Billing (dashboard) |
 
 **Provider tree order matters** — follow the nesting in `OrderingProvider` when adding new providers.
+
+## Customer journey events
+
+The customer journey is the set of standard events a client's own analytics project receives (store list and store viewed, product viewed, added and removed, checkout started, order placed, signed up, logged in).
+
+- **Bus events from `SessionContext`:** `login` emits `user_logged_in` (payload: the user) and `logout` emits `user_logged_out`, only for a login or logout the customer's action makes. A session restored from storage and a cross-tab sync emit nothing. Both functions take `{ silent: true }` as a second argument for a session rewrite that is not a login or logout (the same customer's token or strategy changing); pass it whenever the customer is already logged in and stays so.
+- **Sign up:** `singup_user` is emitted by the password sign up.
+- **Catalog:** `src/utils/journeyEvents.js` (`toJourneyEvent`) is the one place that maps bus events to the standard events and their properties; `utils/journeyBusEvents` lists the bus events it reads. Add or change an event there, never in a consumer. A value that could not be obtained is not sent. Nothing personal beyond the customer's id may be added to an event: no name, email, phone or address.
+- **`CustomerJourney`** (`src/components/CustomerJourney`) is a headless component that renders nothing. It listens to those bus events and sends them through a client the host passes: `track(name, properties, time)`, `identify(id)`, `reset()`, `register(properties)`. It must be mounted inside the event, session, order, config and customer providers. The host unmounts it, rather than passing a null client, to stop it; a client that is swapped for another is used from then on without registering again. `baseProperties` and `platform` are registered at start and after a reset only. Guests, staff users and an active customer-on-behalf session are never identified and send nothing. A customer is identified by id, and a `user_logged_in` for the id already identified sends no Logged In.
+- **`createJourneyBuffer(emitter, { limit })`** (`utils/journeyBuffer`) keeps the last `limit` (50) journey events that happen before the client is ready. The host creates it before mounting `CustomerJourney` and passes it as `buffer`; the component drains it once at start and sends each entry with its original time, but with the order type, currency and pause state of the moment of the drain.
 
 ### webStrategy
 

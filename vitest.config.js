@@ -70,6 +70,7 @@ export default defineConfig({
         'src/components/Emitter/**/*.{js,jsx}',
         'src/components/OrderTypeControl/**/*.{js,jsx}',
         'src/components/Analitycs/**/*.{js,jsx}',
+        'src/components/CustomerJourney/**/*.{js,jsx}',
         'src/components/BaseComponent/**/*.{js,jsx}',
         'src/components/FloatingButton/**/*.{js,jsx}',
         'src/components/ProductShare/**/*.{js,jsx}',

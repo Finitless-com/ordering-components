@@ -1,13 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { waitFor, act } from '@testing-library/react'
 import { renderController, lastControllerProps } from '../../../__tests__/helpers/renderController'
 
 const auth = vi.hoisted(() => {
   const mockT = (key, fallback) => fallback || key
   const mockSave = vi.fn()
+  const mockAuth = vi.fn()
+  const mockEmit = vi.fn()
+  const mockLogin = vi.fn()
   const mockOrdering = {
+    root: 'https://api.test',
+    appId: 'app',
+    appInternalName: 'internal',
     setAccessToken: vi.fn(function () { return mockOrdering }),
-    users: vi.fn(() => ({ save: mockSave }))
+    users: vi.fn(() => ({ save: mockSave, auth: mockAuth }))
   }
   const mockSocket = {
     socket: { connected: true, on: vi.fn(), off: vi.fn() },
@@ -18,6 +24,7 @@ const auth = vi.hoisted(() => {
   const reset = () => {
     vi.clearAllMocks()
     mockGetReferralCode.mockResolvedValue('REF123')
+    mockLogin.mockResolvedValue(undefined)
     mockSave.mockResolvedValue({
       content: {
         error: false,
@@ -29,6 +36,9 @@ const auth = vi.hoisted(() => {
   return {
     mockT,
     mockSave,
+    mockAuth,
+    mockEmit,
+    mockLogin,
     mockOrdering,
     mockSocket,
     mockGetReferralCode,
@@ -38,7 +48,7 @@ const auth = vi.hoisted(() => {
 })
 
 vi.mock('../../../contexts/SessionContext', () => ({
-  useSession: () => [{ user: { id: 5 }, token: 'tok', auth: true }, { login: vi.fn() }]
+  useSession: () => [{ user: { id: 5 }, token: 'tok', auth: true }, { login: auth.mockLogin }]
 }))
 
 vi.mock('../../../contexts/LanguageContext', () => ({
@@ -47,7 +57,7 @@ vi.mock('../../../contexts/LanguageContext', () => ({
 
 vi.mock('../../../contexts/EventContext', async (importOriginal) => {
   const actual = await importOriginal()
-  return { ...actual, useEvent: () => [{ emit: vi.fn() }] }
+  return { ...actual, useEvent: () => [{ emit: auth.mockEmit }] }
 })
 
 vi.mock('../../../contexts/ValidationsFieldsContext', () => ({
@@ -130,6 +140,35 @@ describe('SignupForm', () => {
     lastControllerProps.handleChangeInput({ target: { name: 'email', value: 'typed@test.com' } })
     await waitFor(() => {
       expect(lastControllerProps.signupData.email).toBe('typed@test.com')
+    })
+  })
+
+  describe('sign ups by code', () => {
+    const created = { id: 77, session: { access_token: 'code-tok' } }
+    const fetchReturning = (body) => vi.fn().mockResolvedValue({ json: () => Promise.resolve(body) })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('logs in after an SMS code without emitting singup_user', async () => {
+      vi.stubGlobal('fetch', fetchReturning({ error: false, result: created }))
+      const handleSuccessSignup = vi.fn()
+      renderController(SignupForm, { handleSuccessSignup })
+      await lastControllerProps.handleCheckPhoneCode({ cellphone: '5551234', code: '123456' })
+      expect(auth.mockLogin).toHaveBeenCalledWith({ user: created, token: 'code-tok' })
+      expect(handleSuccessSignup).toHaveBeenCalledWith(created)
+      expect(auth.mockEmit).not.toHaveBeenCalledWith('singup_user', expect.anything())
+    })
+
+    it('logs in after a one-time password without emitting singup_user', async () => {
+      auth.mockAuth.mockResolvedValue({ content: { error: false, result: created } })
+      const handleSuccessSignup = vi.fn()
+      renderController(SignupForm, { handleSuccessSignup, numOtpInputs: 4 })
+      await act(async () => { lastControllerProps.setOtpState('1234') })
+      await waitFor(() => expect(handleSuccessSignup).toHaveBeenCalled())
+      expect(auth.mockLogin).toHaveBeenCalledWith({ user: created, token: 'code-tok' })
+      expect(auth.mockEmit).not.toHaveBeenCalledWith('singup_user', expect.anything())
     })
   })
 })
