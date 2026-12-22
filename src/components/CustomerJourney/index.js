@@ -112,6 +112,7 @@ export const CustomerJourney = ({ client, platform, baseProperties, buffer }) =>
         signedUpRef.current = null
         return
       }
+      if (time === undefined && id === identifiedRef.current) return
       identifyAs(id)
     }
     if (name === 'order_placed') {

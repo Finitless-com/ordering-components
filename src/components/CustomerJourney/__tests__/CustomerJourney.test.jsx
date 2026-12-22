@@ -165,6 +165,28 @@ describe('CustomerJourney', () => {
     ])
   })
 
+  it('sends no Logged In and does not reset when the identified customer is announced as logged in again', () => {
+    mocks.session = { auth: true, user: { id: 3, level: 3 }, token: 't', loading: false }
+    const client = makeClient()
+    const { ref } = setup({ client })
+    clearClient(client)
+    ref.events.emit('user_logged_in', { id: 3, level: 3 })
+    expect(client.track).not.toHaveBeenCalled()
+    expect(client.reset).not.toHaveBeenCalled()
+    expect(client.identify).not.toHaveBeenCalled()
+  })
+
+  it('sends the Logged In of a buffered login of the customer the session already holds', () => {
+    mocks.session = { auth: true, user: { id: 7, level: 3 }, token: 't', loading: false }
+    const client = makeClient()
+    const buffer = {
+      drain: vi.fn(() => [{ name: 'user_logged_in', args: [{ id: 7, level: 3 }], time: 1000 }]),
+      stop: vi.fn()
+    }
+    setup({ client, buffer })
+    expect(trackedNames(client)).toEqual(['Logged In'])
+  })
+
   it('sends one Signed Up and no Logged In when the same id signs up and then logs in', () => {
     const client = makeClient()
     const { ref, rerenderWith } = setup({ client })
@@ -176,6 +198,8 @@ describe('CustomerJourney', () => {
     expect(client.identify).toHaveBeenCalledTimes(1)
     expect(client.identify).toHaveBeenCalledWith('3')
     expect(client.reset).not.toHaveBeenCalled()
+    mocks.session = { auth: false, user: null, token: null, loading: false }
+    rerenderWith({})
     ref.events.emit('user_logged_in', { id: 3 })
     expect(trackedNames(client)).toEqual(['Signed Up', 'Logged In'])
   })
