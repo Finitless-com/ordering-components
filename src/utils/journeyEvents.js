@@ -16,6 +16,7 @@ const productsCount = (products) => Array.isArray(products) && products.length >
 
 const placedOrderId = (order) => {
   if (order?.order_id !== undefined && order.order_id !== null) return order.order_id
+  if (order?.order_uuid !== undefined && order.order_uuid !== null) return order.order_uuid
   const id = order?.id
   if (id !== undefined && id !== null && id !== order?.cart_id) return id
   return undefined

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { toPlacedOrder } from '../../contexts/OrderContext/placedOrder'
 import { JOURNEY_BUS_EVENTS, ORDER_TYPE_KEYS, toJourneyEvent } from '../journeyEvents'
 
 describe('toJourneyEvent', () => {
@@ -76,7 +77,16 @@ describe('toJourneyEvent', () => {
     expect(idOf({ id: 'order-1', cart_id: 'cart-1', order_id: 31 }).order_id).toBe(31)
     expect(idOf({ id: 'order-1', cart_id: 'cart-1' }).order_id).toBe('order-1')
     expect(idOf({ id: 'cart-1', cart_id: 'cart-1' })).not.toHaveProperty('order_id')
+    expect(idOf({ id: 'cart-1', cart_id: 'cart-1', order_uuid: 'cart-1' }).order_id).toBe('cart-1')
     expect(idOf({ id: 9 }).order_id).toBe(9)
+  })
+
+  it('sends the order id of an order built by toPlacedOrder from each real answer', () => {
+    const idOf = (cart) => toJourneyEvent('order_placed', [toPlacedOrder(cart)], {}).properties
+    expect(idOf({ uuid: 'cart-1', business_id: 7, order: { uuid: 'cart-1', is_appointment: false }, order_id: 262 }).order_id).toBe(262)
+    expect(idOf({ uuid: 'cart-1', order: { id: 262, uuid: 'cart-1' } }).order_id).toBe(262)
+    expect(idOf({ uuid: 'cart-2', order: { uuid: 'cart-2' } }).order_id).toBe('cart-2')
+    expect(idOf({ uuid: 'cart-1', business_id: 7 })).not.toHaveProperty('order_id')
   })
 
   it('sends no products_count for an empty or missing product list', () => {
