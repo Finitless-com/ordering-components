@@ -58,6 +58,7 @@ export const UserFormDetails = (props) => {
   const [removeAccountState, setAccountState] = useState({ loading: false, error: null, result: null })
   const [cellphoneStartZero, setCellphoneStartZero] = useState(null)
   const [wallets, setWallets] = useState({ loading: false, result: { error: false } })
+  const walletsRequestRef = useRef(0)
 
   const requestsState = {}
   const accessToken = useDefualtSessionManager ? session.token : props.accessToken
@@ -611,11 +612,17 @@ export const UserFormDetails = (props) => {
 
   const getWallets = async () => {
     if (!isWalletCashEnabled && !isWalletPointsEnabled) return
+    const requestId = ++walletsRequestRef.current
+    const isLatest = () => requestId === walletsRequestRef.current
+    const failWallets = (reason) => setWallets(prevWallets => ({
+      ...prevWallets,
+      loading: false,
+      result: prevWallets.result?.result && !prevWallets.result.error
+        ? prevWallets.result
+        : { error: true, result: reason }
+    }))
     try {
-      setWallets({
-        ...wallets,
-        loading: true
-      })
+      setWallets(prevWallets => ({ ...prevWallets, loading: true }))
       const response = await fetch(
         `${ordering.root}/users/${userId ?? session.user.id}/wallets`,
         {
@@ -630,12 +637,13 @@ export const UserFormDetails = (props) => {
         }
       )
       const { error, result } = await response.json()
+      if (!isLatest()) return
 
       if (!error && result?.length > 0) {
         const cashWallet = result.find(wallet => wallet.type === 'cash')
         const pointsWallet = result.find(wallet => wallet.type === 'credit_point')
-        setWallets({
-          ...wallets,
+        setWallets(prevWallets => ({
+          ...prevWallets,
           loading: false,
           result: {
             error: false,
@@ -644,28 +652,12 @@ export const UserFormDetails = (props) => {
               points: pointsWallet
             }
           }
-        })
+        }))
       } else {
-        setWallets({
-          ...wallets,
-          loading: false,
-          result: {
-            error: true,
-            result: error
-          }
-        })
+        failWallets(error)
       }
     } catch (err) {
-      if (err.constructor.name !== 'Cancel') {
-        setWallets({
-          ...wallets,
-          result: {
-            error: true,
-            result: err.message
-          },
-          loading: false
-        })
-      }
+      if (err.constructor.name !== 'Cancel' && isLatest()) failWallets(err.message)
     }
   }
 
@@ -726,6 +718,7 @@ export const UserFormDetails = (props) => {
           singleNotifications={singleNotifications}
           notificationsGroup={notificationsGroup}
           wallets={wallets}
+          getWallets={getWallets}
           setFormState={setFormState}
           isRequiredField={isRequiredField}
           handleChangeInput={handleChangeInput}
