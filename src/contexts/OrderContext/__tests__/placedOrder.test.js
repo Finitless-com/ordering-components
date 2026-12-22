@@ -15,6 +15,7 @@ describe('toPlacedOrder', () => {
       products: [{ quantity: 2 }, { quantity: 1 }]
     })).toEqual({
       id: 'order-1',
+      cart_id: 'cart-1',
       order_id: 31,
       business: { name: 'Roma' },
       total: 250,
@@ -29,6 +30,10 @@ describe('toPlacedOrder', () => {
 
   it('falls back to the cart uuid when the cart carries no order', () => {
     expect(toPlacedOrder({ uuid: 'cart-1', business_id: 7 }).id).toBe('cart-1')
+  })
+
+  it('carries the cart id so a consumer can tell it from the order id', () => {
+    expect(toPlacedOrder({ uuid: 'cart-1', business_id: 7 }).cart_id).toBe('cart-1')
   })
 
   it('leaves the product count out when the cart lists no products', () => {

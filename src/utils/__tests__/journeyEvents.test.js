@@ -71,6 +71,19 @@ describe('toJourneyEvent', () => {
     )).toEqual({ name: 'Checkout Started', properties: { cart_id: 'abc', store_id: 7, store_name: 'Roma', total: 250, products_count: 3, order_type: 'catering_pickup', currency: 'MXN' } })
   })
 
+  it('sends the order_id, else an order uuid that is not the cart id, else none', () => {
+    const idOf = (order) => toJourneyEvent('order_placed', [order], {}).properties
+    expect(idOf({ id: 'order-1', cart_id: 'cart-1', order_id: 31 }).order_id).toBe(31)
+    expect(idOf({ id: 'order-1', cart_id: 'cart-1' }).order_id).toBe('order-1')
+    expect(idOf({ id: 'cart-1', cart_id: 'cart-1' })).not.toHaveProperty('order_id')
+    expect(idOf({ id: 9 }).order_id).toBe(9)
+  })
+
+  it('sends no products_count for an empty or missing product list', () => {
+    expect(toJourneyEvent('checkout_started', [{ uuid: 'abc', products: [] }], {}).properties).not.toHaveProperty('products_count')
+    expect(toJourneyEvent('checkout_started', [{ uuid: 'abc' }], {}).properties).not.toHaveProperty('products_count')
+  })
+
   it('maps checkout_started learning the store name from storeNames', () => {
     expect(toJourneyEvent('checkout_started',
       [{ uuid: 'abc', business_id: 7, total: 100, products: [{ quantity: 1 }] }],

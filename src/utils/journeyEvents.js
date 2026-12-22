@@ -10,9 +10,16 @@ const clean = (properties) => Object.keys(properties).reduce((acc, key) => {
   return acc
 }, {})
 
-const productsCount = (products) => Array.isArray(products)
+const productsCount = (products) => Array.isArray(products) && products.length > 0
   ? products.reduce((sum, product) => sum + (Number(product?.quantity) || 0), 0)
   : undefined
+
+const placedOrderId = (order) => {
+  if (order?.order_id !== undefined && order.order_id !== null) return order.order_id
+  const id = order?.id
+  if (id !== undefined && id !== null && id !== order?.cart_id) return id
+  return undefined
+}
 
 const productValue = (product) => {
   if (product?.total != null) return product.total
@@ -76,7 +83,7 @@ const builders = {
   order_placed: ([order]) => ({
     name: 'Order Placed',
     properties: {
-      order_id: order?.order_id ?? order?.id,
+      order_id: placedOrderId(order),
       store_id: order?.business_id,
       store_name: order?.business?.name,
       total: order?.total,
