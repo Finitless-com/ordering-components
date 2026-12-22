@@ -431,6 +431,8 @@ describe('OrderContext confirmCart', () => {
     expect(mocks.emit).toHaveBeenCalledWith('order_placed', {
       id: 'order-uuid-9',
       cart_id: 'cart-uuid-5',
+      order_number: 4321,
+      order_uuid: 'order-uuid-9',
       order_id: 4321,
       business: { name: 'Pimiento' },
       total: 12500,
@@ -543,6 +545,8 @@ describe('OrderContext multi cart order_placed', () => {
     {
       id: 'order-5',
       cart_id: 'cart-5',
+      order_number: 55,
+      order_uuid: 'order-5',
       order_id: 55,
       business: { name: 'Five' },
       total: 100,
@@ -556,6 +560,8 @@ describe('OrderContext multi cart order_placed', () => {
     {
       id: 'order-6',
       cart_id: 'cart-6',
+      order_number: 66,
+      order_uuid: 'order-6',
       order_id: 66,
       business: { name: 'Six' },
       total: 200,
