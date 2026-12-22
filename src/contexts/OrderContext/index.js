@@ -1747,7 +1747,9 @@ export const OrderProvider = ({
         result.carts.forEach(cart => {
           state.carts = withoutCart(state.carts, `businessId:${cart.business_id}`)
           if (result.status !== 'payment_incomplete') {
-            events.emit('order_placed', toPlacedOrder(cart))
+            try {
+              events.emit('order_placed', toPlacedOrder(cart))
+            } catch (e) {}
           }
         })
       } else {
@@ -1874,7 +1876,9 @@ export const OrderProvider = ({
             events.emit('cart_updated', result)
           } else {
             state.carts = withoutCart(state.carts, `businessId:${cart.business_id}`)
-            events.emit('order_placed', toPlacedOrder(cart))
+            try {
+              events.emit('order_placed', toPlacedOrder(cart))
+            } catch (e) {}
           }
         })
       }

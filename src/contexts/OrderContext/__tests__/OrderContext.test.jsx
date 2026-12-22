@@ -430,6 +430,7 @@ describe('OrderContext confirmCart', () => {
 
     expect(mocks.emit).toHaveBeenCalledWith('order_placed', {
       id: 'order-uuid-9',
+      cart_id: 'cart-uuid-5',
       order_id: 4321,
       business: { name: 'Pimiento' },
       total: 12500,
@@ -541,6 +542,7 @@ describe('OrderContext multi cart order_placed', () => {
   const placed = [
     {
       id: 'order-5',
+      cart_id: 'cart-5',
       order_id: 55,
       business: { name: 'Five' },
       total: 100,
@@ -553,6 +555,7 @@ describe('OrderContext multi cart order_placed', () => {
     },
     {
       id: 'order-6',
+      cart_id: 'cart-6',
       order_id: 66,
       business: { name: 'Six' },
       total: 200,
@@ -618,6 +621,48 @@ describe('OrderContext multi cart order_placed', () => {
     await act(async () => { await orderActions.confirmMultiCarts('group-uuid') })
 
     expect(placedEvents()).toEqual(placed)
+  })
+
+  const throwOnFirstPlaced = () => {
+    mocks.emit.mockImplementationOnce((name) => {
+      if (name === 'order_placed') throw new Error('listener')
+    })
+  }
+
+  const withCartsInState = async () => {
+    await act(async () => {
+      orderActions.setStateValues({ carts: { 'businessId:5': carts[0], 'businessId:6': carts[1] } })
+    })
+  }
+
+  it('keeps the place result and announces every cart when a listener throws', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    await withCartsInState()
+    respond({ status: 'completed', carts })
+    throwOnFirstPlaced()
+
+    let response
+    await act(async () => { response = await orderActions.placeMultiCarts({ paymethod_id: 1 }, 'group-uuid') })
+
+    expect(response.error).toBeFalsy()
+    expect(placedEvents()).toHaveLength(2)
+    expect(orderState.carts['businessId:5']).toBeUndefined()
+    expect(orderState.carts['businessId:6']).toBeUndefined()
+  })
+
+  it('keeps the confirmation result and announces every cart when a listener throws', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    await withCartsInState()
+    respond({ status: 'completed', carts })
+    throwOnFirstPlaced()
+
+    let response
+    await act(async () => { response = await orderActions.confirmMultiCarts('group-uuid') })
+
+    expect(response.error).toBeFalsy()
+    expect(placedEvents()).toHaveLength(2)
+    expect(orderState.carts['businessId:5']).toBeUndefined()
+    expect(orderState.carts['businessId:6']).toBeUndefined()
   })
 
   it('reports no placed order while the confirmation is not completed', async () => {
