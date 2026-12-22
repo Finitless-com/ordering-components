@@ -78,6 +78,8 @@ describe('toJourneyEvent', () => {
     expect(idOf({ id: 'order-1', cart_id: 'cart-1' }).order_id).toBe('order-1')
     expect(idOf({ id: 'cart-1', cart_id: 'cart-1' })).not.toHaveProperty('order_id')
     expect(idOf({ id: 'cart-1', cart_id: 'cart-1', order_uuid: 'cart-1' }).order_id).toBe('cart-1')
+    expect(idOf({ id: 'cart-1', cart_id: 'cart-1', order_number: 262, order_uuid: 'cart-1' }).order_id).toBe(262)
+    expect(idOf({ id: 'cart-1', cart_id: 'cart-1', order_number: 262, order_id: 31 }).order_id).toBe(262)
     expect(idOf({ id: 9 }).order_id).toBe(9)
   })
 

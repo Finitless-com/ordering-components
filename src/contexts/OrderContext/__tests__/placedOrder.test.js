@@ -17,6 +17,7 @@ describe('toPlacedOrder', () => {
       id: 'order-1',
       cart_id: 'cart-1',
       order_id: 31,
+      order_number: 31,
       order_uuid: 'order-1',
       business: { name: 'Roma' },
       total: 250,
@@ -57,28 +58,33 @@ describe('toPlacedOrder', () => {
       order: { uuid: 'cart-1', is_appointment: false },
       order_id: 262
     })
-    expect(placed.order_id).toBe(262)
+    expect(placed.order_number).toBe(262)
+    expect(placed.order_id).toBeUndefined()
+    expect(placed.id).toBe('cart-1')
     expect(placed.order_uuid).toBe('cart-1')
   })
 
   it('takes the numeric order id of the order when a confirm answer carries it', () => {
     const placed = toPlacedOrder({ uuid: 'cart-1', order: { id: 262, uuid: 'cart-1' } })
+    expect(placed.order_number).toBe(262)
     expect(placed.order_id).toBe(262)
     expect(placed.order_uuid).toBe('cart-1')
   })
 
   it('carries only the order uuid when a cart of a group answer has no numeric id', () => {
     const placed = toPlacedOrder({ uuid: 'cart-2', order: { uuid: 'cart-2' } })
+    expect(placed.order_number).toBeUndefined()
     expect(placed.order_id).toBeUndefined()
     expect(placed.order_uuid).toBe('cart-2')
   })
 
   it('treats a null order id as absent', () => {
-    expect(toPlacedOrder({ uuid: 'cart-1', order: { id: null, uuid: 'cart-1' }, order_id: 262 }).order_id).toBe(262)
+    expect(toPlacedOrder({ uuid: 'cart-1', order: { id: null, uuid: 'cart-1' }, order_id: 262 }).order_number).toBe(262)
   })
 
   it('carries no order id nor order uuid when the answer has no order', () => {
     const placed = toPlacedOrder({ uuid: 'cart-1', business_id: 7 })
+    expect(placed.order_number).toBeUndefined()
     expect(placed.order_id).toBeUndefined()
     expect(placed.order_uuid).toBeUndefined()
   })

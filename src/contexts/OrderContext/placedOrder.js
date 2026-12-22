@@ -6,7 +6,8 @@ const countProducts = (products) => {
 export const toPlacedOrder = (cart) => ({
   id: cart.order?.uuid ?? cart.uuid,
   cart_id: cart.uuid,
-  order_id: cart.order?.id ?? cart.order_id ?? undefined,
+  order_id: cart.order?.id,
+  order_number: cart.order?.id ?? cart.order_id ?? undefined,
   order_uuid: cart.order?.uuid,
   business: { name: cart.business?.name },
   total: cart.total,
