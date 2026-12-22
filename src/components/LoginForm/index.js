@@ -40,6 +40,7 @@ export const LoginForm = (props) => {
   // True once the session of a successful sign-in is stored (see handleLoginClick); formState is not touched by it
   const [loginCompleted, setLoginCompleted] = useState(false)
   const mountedRef = useRef(true)
+  const chosenMethodRef = useRef({ tab: null, otpType: null })
   const [credentials, setCredentials] = useState({ email: '', cellphone: '', password: '' })
   const [verifyPhoneState, setVerifyPhoneState] = useState({ loading: false, result: { error: false } })
   const [checkPhoneCodeState, setCheckPhoneCodeState] = useState({ loading: false, result: { error: false } })
@@ -293,8 +294,18 @@ export const LoginForm = (props) => {
       Object.keys(configs).length > 0 &&
       configs?.security_recaptcha_auth?.value === '1')
 
-    setOtpType((!useLoginOtpEmail && useLoginOtpCellphone) ? 'cellphone' : 'email')
-    setLoginTab(useLoginByEmail ? 'email' : useLoginByCellphone ? 'cellphone' : 'otp')
+    const chosen = chosenMethodRef.current
+    const hasConfigs = !!configs && Object.keys(configs).length > 0
+    if (chosen.tab && !hasConfigs) return
+
+    const enabledOtpTypes = { email: useLoginOtpEmail, cellphone: useLoginOtpCellphone || useLoginOtpWhatsapp }
+    const enabledTabs = { email: useLoginByEmail, cellphone: useLoginByCellphone, otp: useLoginOtp }
+    if (!enabledOtpTypes[chosen.otpType]) {
+      setOtpType((!useLoginOtpEmail && useLoginOtpCellphone) ? 'cellphone' : 'email')
+    }
+    if (!enabledTabs[chosen.tab]) {
+      setLoginTab(useLoginByEmail ? 'email' : useLoginByCellphone ? 'cellphone' : 'otp')
+    }
   }, [configs])
 
   /**
@@ -313,7 +324,13 @@ export const LoginForm = (props) => {
    * @param {string} tab Reference tab email or cellphone
    */
   const handleChangeTab = (tab) => {
+    chosenMethodRef.current.tab = tab
     setLoginTab(tab)
+  }
+
+  const handleChangeOtpType = (type) => {
+    chosenMethodRef.current.otpType = type
+    setOtpType(type)
   }
 
   /**
@@ -485,7 +502,7 @@ export const LoginForm = (props) => {
           enableReCaptcha={isReCaptchaEnable}
           handleReCaptcha={setReCaptchaValue}
           useLoginOtp={useLoginOtp}
-          setOtpType={setOtpType}
+          setOtpType={handleChangeOtpType}
           otpType={otpType}
           generateOtpCode={generateOtpCode}
           setOtpState={setOtpState}
