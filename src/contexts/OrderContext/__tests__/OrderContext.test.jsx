@@ -430,6 +430,9 @@ describe('OrderContext confirmCart', () => {
 
     expect(mocks.emit).toHaveBeenCalledWith('order_placed', {
       id: 'order-uuid-9',
+      cart_id: 'cart-uuid-5',
+      order_number: 4321,
+      order_uuid: 'order-uuid-9',
       order_id: 4321,
       business: { name: 'Pimiento' },
       total: 12500,
@@ -504,6 +507,178 @@ describe('OrderContext placeCart', () => {
       total: 8000,
       paymethod: 'cash'
     }))
+  })
+})
+
+describe('OrderContext multi cart order_placed', () => {
+  const strategy = {
+    getItem: vi.fn().mockResolvedValue(null),
+    setItem: vi.fn(),
+    removeItem: vi.fn()
+  }
+  const carts = [
+    {
+      uuid: 'cart-5',
+      business_id: 5,
+      business: { name: 'Five' },
+      total: 100,
+      tax: 10,
+      delivery_price: 5,
+      paymethod_data: { gateway: 'cash' },
+      order: { uuid: 'order-5', id: 55, delivery_type: 1 },
+      products: [{ quantity: 2 }, { quantity: 1 }]
+    },
+    {
+      uuid: 'cart-6',
+      business_id: 6,
+      business: { name: 'Six' },
+      total: 200,
+      tax: 20,
+      delivery_price: 0,
+      paymethod_data: { gateway: 'cash' },
+      order: { uuid: 'order-6', id: 66 },
+      delivery_type: 2,
+      products: [{ quantity: 4 }]
+    }
+  ]
+  const placed = [
+    {
+      id: 'order-5',
+      cart_id: 'cart-5',
+      order_number: 55,
+      order_uuid: 'order-5',
+      order_id: 55,
+      business: { name: 'Five' },
+      total: 100,
+      tax_total: 10,
+      delivery_zone_price: 5,
+      business_id: 5,
+      paymethod: 'cash',
+      delivery_type: 1,
+      products_count: 3
+    },
+    {
+      id: 'order-6',
+      cart_id: 'cart-6',
+      order_number: 66,
+      order_uuid: 'order-6',
+      order_id: 66,
+      business: { name: 'Six' },
+      total: 200,
+      tax_total: 20,
+      delivery_zone_price: 0,
+      business_id: 6,
+      paymethod: 'cash',
+      delivery_type: 2,
+      products_count: 4
+    }
+  ]
+  const placedEvents = () => mocks.emit.mock.calls.filter(([name]) => name === 'order_placed').map(([, payload]) => payload)
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    strategy.getItem.mockResolvedValue(null)
+  })
+
+  const respond = (result) => {
+    global.fetch = vi.fn().mockResolvedValue({ status: 200, json: async () => ({ error: false, result }) })
+  }
+
+  it('reports one placed order per cart with the shape of a single cart', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    respond({ carts })
+
+    await act(async () => { await orderActions.placeMultiCarts({ paymethod_id: 1 }, 'group-uuid') })
+
+    expect(placedEvents()).toEqual(placed)
+  })
+
+  it('reports no placed order when the place leaves the payment incomplete', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    respond({ status: 'payment_incomplete', carts })
+
+    await act(async () => { await orderActions.placeMultiCarts({ paymethod_id: 1 }, 'group-uuid') })
+
+    expect(placedEvents()).toEqual([])
+  })
+
+  it('reports one placed order per cart when the place answers completed', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    respond({ status: 'completed', carts })
+
+    await act(async () => { await orderActions.placeMultiCarts({ paymethod_id: 1 }, 'group-uuid') })
+
+    expect(placedEvents()).toEqual(placed)
+  })
+
+  it('keeps the cart uuid as the id when the cart carries no order', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    respond({ carts: [{ uuid: 'cart-9', business_id: 9, business: { name: 'Nine' } }] })
+
+    await act(async () => { await orderActions.placeMultiCarts({ paymethod_id: 1 }, 'group-uuid') })
+
+    expect(placedEvents()).toEqual([expect.objectContaining({ id: 'cart-9', business_id: 9 })])
+  })
+
+  it('reports one placed order per cart when the confirmation completes', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    respond({ status: 'completed', carts })
+
+    await act(async () => { await orderActions.confirmMultiCarts('group-uuid') })
+
+    expect(placedEvents()).toEqual(placed)
+  })
+
+  const throwOnFirstPlaced = () => {
+    mocks.emit.mockImplementationOnce((name) => {
+      if (name === 'order_placed') throw new Error('listener')
+    })
+  }
+
+  const withCartsInState = async () => {
+    await act(async () => {
+      orderActions.setStateValues({ carts: { 'businessId:5': carts[0], 'businessId:6': carts[1] } })
+    })
+  }
+
+  it('keeps the place result and announces every cart when a listener throws', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    await withCartsInState()
+    respond({ status: 'completed', carts })
+    throwOnFirstPlaced()
+
+    let response
+    await act(async () => { response = await orderActions.placeMultiCarts({ paymethod_id: 1 }, 'group-uuid') })
+
+    expect(response.error).toBeFalsy()
+    expect(placedEvents()).toHaveLength(2)
+    expect(orderState.carts['businessId:5']).toBeUndefined()
+    expect(orderState.carts['businessId:6']).toBeUndefined()
+  })
+
+  it('keeps the confirmation result and announces every cart when a listener throws', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    await withCartsInState()
+    respond({ status: 'completed', carts })
+    throwOnFirstPlaced()
+
+    let response
+    await act(async () => { response = await orderActions.confirmMultiCarts('group-uuid') })
+
+    expect(response.error).toBeFalsy()
+    expect(placedEvents()).toHaveLength(2)
+    expect(orderState.carts['businessId:5']).toBeUndefined()
+    expect(orderState.carts['businessId:6']).toBeUndefined()
+  })
+
+  it('reports no placed order while the confirmation is not completed', async () => {
+    render(<OrderProvider strategy={strategy}><OrderProbe /></OrderProvider>)
+    respond({ status: 'pending', carts })
+
+    await act(async () => { await orderActions.confirmMultiCarts('group-uuid') })
+
+    expect(placedEvents()).toEqual([])
+    expect(mocks.emit).toHaveBeenCalledWith('cart_updated', expect.anything())
   })
 })
 

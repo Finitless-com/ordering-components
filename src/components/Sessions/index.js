@@ -146,7 +146,7 @@ export const Sessions = (props) => {
             await login({
               token,
               user: { ...user, session_strategy: 'jwt_session' }
-            })
+            }, { silent: true })
           }
         }
       } else {

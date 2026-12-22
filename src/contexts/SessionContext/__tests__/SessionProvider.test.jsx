@@ -10,6 +10,7 @@ vi.mock('../../ToastContext', () => ({
 vi.mock('../../LanguageContext', () => ({ useLanguage: () => [{}, (key, fallback) => fallback || key] }))
 
 import { SessionProvider, useSession } from '../index'
+import { EventProvider, useEvent } from '../../EventContext'
 
 const user1 = { id: 1, name: 'One', session: { access_token: 'tok-1' } }
 const user2 = { id: 2, name: 'Two', session: { access_token: 'tok-2' } }
@@ -266,5 +267,122 @@ describe('SessionProvider storage poll', () => {
       await advance(2000)
       expect(reads(calls)).toBe(readsBefore + 4)
     })
+  })
+})
+
+describe('SessionProvider login and logout events', () => {
+  let bus
+  const BusProbe = () => {
+    bus = useEvent()[0]
+    return null
+  }
+  const mountWithBus = async (strategy, props = {}) => {
+    render(
+      <EventProvider>
+        <SessionProvider strategy={strategy} {...props}><Probe /><BusProbe /></SessionProvider>
+      </EventProvider>
+    )
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+  }
+  const listen = () => {
+    const onLogin = vi.fn()
+    const onLogout = vi.fn()
+    bus.on('user_logged_in', onLogin)
+    bus.on('user_logged_out', onLogout)
+    return { onLogin, onLogout }
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    session = null
+    bus = null
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('login emits user_logged_in once with the user, after the session is written', async () => {
+    const { strategy, store } = createStrategy()
+    await mountWithBus(strategy)
+    const seen = []
+    bus.on('user_logged_in', (user) => seen.push({ user, token: store.token, stored: store.user }))
+    const { onLogin } = listen()
+    await act(async () => { await session[1].login({ user: { id: 3 }, token: 't' }) })
+    expect(onLogin).toHaveBeenCalledTimes(1)
+    expect(onLogin).toHaveBeenCalledWith({ id: 3 })
+    expect(seen).toEqual([{ user: { id: 3 }, token: 't', stored: { id: 3 } }])
+  })
+
+  it('logout emits user_logged_out once', async () => {
+    const { strategy } = createStrategy({ token: 'tok-1', user: user1 })
+    await mountWithBus(strategy)
+    const { onLogin, onLogout } = listen()
+    await act(async () => { await session[1].logout() })
+    expect(onLogout).toHaveBeenCalledTimes(1)
+    expect(onLogout).toHaveBeenCalledWith()
+    expect(onLogin).not.toHaveBeenCalled()
+  })
+
+  it('restoring the stored session on mount emits nothing', async () => {
+    const { strategy } = createStrategy({ token: 'tok-1', user: user1 })
+    const onLogin = vi.fn()
+    const onLogout = vi.fn()
+    const Early = () => {
+      const [events] = useEvent()
+      React.useState(() => {
+        events.on('user_logged_in', onLogin)
+        events.on('user_logged_out', onLogout)
+      })
+      return null
+    }
+    render(
+      <EventProvider>
+        <Early />
+        <SessionProvider strategy={strategy}><Probe /></SessionProvider>
+      </EventProvider>
+    )
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(session[0].user).toEqual(user1)
+    expect(onLogin).not.toHaveBeenCalled()
+    expect(onLogout).not.toHaveBeenCalled()
+  })
+
+  it('the poll adopting a session written by another tab emits nothing', async () => {
+    const { strategy, store } = createStrategy()
+    await mountWithBus(strategy)
+    const { onLogin, onLogout } = listen()
+    store.token = 'tok-1'
+    store.user = user1
+    await advance(2000)
+    expect(session[0].user).toEqual(user1)
+    delete store.token
+    delete store.user
+    await advance(2000)
+    expect(session[0].auth).toBe(false)
+    expect(onLogin).not.toHaveBeenCalled()
+    expect(onLogout).not.toHaveBeenCalled()
+  })
+
+  it('a listener that throws does not stop login nor logout', async () => {
+    const { strategy } = createStrategy()
+    await mountWithBus(strategy)
+    bus.on('user_logged_in', () => { throw new Error('boom') })
+    bus.on('user_logged_out', () => { throw new Error('boom') })
+    let returned
+    await act(async () => { returned = await session[1].login({ user: user1, token: 'tok-1' }) })
+    expect(returned).toEqual(user1)
+    expect(session[0].user).toEqual(user1)
+    await act(async () => { await session[1].logout() })
+    expect(session[0].auth).toBe(false)
+  })
+
+  it('options.silent emits nothing', async () => {
+    const { strategy } = createStrategy()
+    await mountWithBus(strategy)
+    const { onLogin, onLogout } = listen()
+    await act(async () => { await session[1].login({ user: user1, token: 'tok-1' }, { silent: true }) })
+    await act(async () => { await session[1].logout({ silent: true }) })
+    expect(onLogin).not.toHaveBeenCalled()
+    expect(onLogout).not.toHaveBeenCalled()
   })
 })

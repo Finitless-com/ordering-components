@@ -13,21 +13,24 @@ const auth = vi.hoisted(() => {
     socket: { connected: true, on: vi.fn(), off: vi.fn() },
     getId: () => 'socket-1'
   }
+  const login = vi.fn()
+  const state = { strategy: 'jwt_session' }
   const reset = () => {
     vi.clearAllMocks()
+    state.strategy = 'jwt_session'
     global.fetch = vi.fn().mockResolvedValue({
       json: async () => ({ error: false, result: [] })
     })
   }
-  return { mockOrdering, mockSocket, reset }
+  return { mockOrdering, mockSocket, reset, login, state }
 })
 
 vi.mock('../../../contexts/SessionContext', () => ({
   useSession: () => [{
-    user: { id: 5, session_strategy: 'jwt_session' },
+    user: { id: 5, session_strategy: auth.state.strategy },
     token: 'tok',
     auth: true
-  }, { login: vi.fn(), logout: vi.fn() }]
+  }, { login: auth.login, logout: vi.fn() }]
 }))
 
 vi.mock('../../../contexts/ApiContext', () => ({
@@ -87,6 +90,16 @@ describe('Sessions', () => {
     await waitFor(() => {
       expect(lastControllerProps.sessionsList.sessions).toHaveLength(0)
     })
+  })
+
+  it('rewrites a jwt session as a jwt_session one without announcing a login', async () => {
+    auth.state.strategy = 'jwt'
+    renderController(Sessions, {})
+    await lastControllerProps.handleDeleteAllSessions(false)
+    expect(auth.login).toHaveBeenCalledWith(
+      { token: 'tok', user: { id: 5, session_strategy: 'jwt_session' } },
+      { silent: true }
+    )
   })
 
   it('stores API error when session fetch fails', async () => {
