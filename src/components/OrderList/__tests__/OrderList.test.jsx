@@ -146,6 +146,42 @@ describe('OrderList', () => {
     )
   })
 
+  describe('when the stores request fails', () => {
+    const answerStoresWith = (answer) => {
+      const defaultFetch = global.fetch
+      global.fetch = vi.fn((url, options) => String(url).includes('/businesses?') ? answer() : defaultFetch(url, options))
+    }
+
+    it('stops loading and exposes the error the API answers', async () => {
+      answerStoresWith(async () => ({ ok: false, status: 400, json: async () => ({ error: true, result: ['The location field is required'] }) }))
+      renderController(OrderList, { isBusiness: true, isCustomerMode: true })
+      await waitFor(() => expect(lastControllerProps.businesses.error).toEqual(['The location field is required']))
+      expect(lastControllerProps.businesses.loading).toBe(false)
+      expect(lastControllerProps.businesses.result).toEqual([])
+      expect(lastControllerProps.orderList.error).toBeNull()
+    })
+
+    it('stops loading and exposes the error when the request does not complete', async () => {
+      answerStoresWith(() => Promise.reject(new Error('Network request failed')))
+      renderController(OrderList, { isBusiness: true, isCustomerMode: true })
+      await waitFor(() => expect(lastControllerProps.businesses.error).toEqual(['Network request failed']))
+      expect(lastControllerProps.businesses.loading).toBe(false)
+    })
+
+    it('clears the error once the stores load', async () => {
+      answerStoresWith(async () => ({ ok: false, status: 400, json: async () => ({ error: true, result: ['The location field is required'] }) }))
+      renderController(OrderList, { isBusiness: true, isCustomerMode: true })
+      await waitFor(() => expect(lastControllerProps.businesses.error).toBeTruthy())
+      answerStoresWith(async () => ({ ok: true, status: 200, json: async () => ({ error: false, result: [{ id: 5, name: 'Store' }] }) }))
+      await act(async () => {
+        await lastControllerProps.loadOrders(false, false, false, true)
+      })
+      await waitFor(() => expect(lastControllerProps.businesses.result).toEqual([{ id: 5, name: 'Store' }]))
+      expect(lastControllerProps.businesses.error).toBeNull()
+      expect(lastControllerProps.businesses.loading).toBe(false)
+    })
+  })
+
   it('clears cart before reorder from handleRemoveCart', async () => {
     renderController(OrderList, {
       customArray: [orders.sampleOrder],

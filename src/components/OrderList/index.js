@@ -395,12 +395,18 @@ export const OrderList = props => {
           error: null,
           loading: false
         })
+      } else {
+        setBusinesses({
+          result: [],
+          error: result,
+          loading: false
+        })
       }
     } catch (err) {
       if (err?.name !== 'AbortError' && err?.constructor?.name !== 'Cancel') {
         setBusinesses({
           ...businesses,
-          err: err.message,
+          error: [err.message],
           loading: false
         })
       }
