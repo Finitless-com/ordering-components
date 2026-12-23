@@ -12,6 +12,8 @@ import updateLocale from 'dayjs/plugin/updateLocale'
 dayjs.extend(utc)
 dayjs.extend(relativeTime)
 dayjs.extend(updateLocale)
+
+const GIFT_CARD_GATEWAY = 'stripe'
 /**
  * Create ConfigContext
  * This context will manage the current configs internally and provide an easy interface
@@ -344,11 +346,25 @@ export const UtilsProviders = ({ children, strategy }) => {
     }
   }
 
-  const GiftCardPaymethods = [{
-    gateway: 'stripe',
-    name: 'Stripe',
-    id: 1
-  }]
+  const getGiftCardStripePaymethod = async (token) => {
+    try {
+      const where = encodeURIComponent(JSON.stringify([{ attribute: 'gateway', value: GIFT_CARD_GATEWAY }]))
+      const response = await fetch(`${ordering.root}/paymethods?where=${where}`, {
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(ordering.appId && { 'X-APP-X': ordering.appId }),
+          ...(ordering.appInternalName && { 'X-INTERNAL-PRODUCT-X': ordering.appInternalName })
+        }
+      })
+      const { error, result } = await response.json()
+      if (error || !Array.isArray(result)) return null
+      return result.find(paymethod => paymethod.gateway === GIFT_CARD_GATEWAY && paymethod.enabled !== false) ?? null
+    } catch (error) {
+      console.error(error.message)
+      return null
+    }
+  }
 
   const getGiftCardPaymethods = async (token, source) => {
     const getCredentials = async () => {
@@ -360,11 +376,14 @@ export const UtilsProviders = ({ children, strategy }) => {
         return null
       }
     }
-    const credentials = await getCredentials()
-    return GiftCardPaymethods.map(method => ({
-      ...method,
+    const [stripePaymethod, credentials] = await Promise.all([getGiftCardStripePaymethod(token), getCredentials()])
+    if (!stripePaymethod) return []
+    return [{
+      gateway: GIFT_CARD_GATEWAY,
+      name: stripePaymethod.name || 'Stripe',
+      id: stripePaymethod.id,
       credentials
-    }))
+    }]
   }
 
   const functions = {
@@ -378,7 +397,6 @@ export const UtilsProviders = ({ children, strategy }) => {
     getTimeTo,
     optimizeImage,
     getOrderState,
-    GiftCardPaymethods,
     getGiftCardPaymethods,
     dateFormat: dateTimeFormats.dateFormat,
     timeFormat: dateTimeFormats.timeFormat,

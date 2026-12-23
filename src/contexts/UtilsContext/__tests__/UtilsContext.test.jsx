@@ -1,9 +1,11 @@
 import React from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
+import { UtilsProviders, useUtils } from '../index'
 
 const mocks = vi.hoisted(() => ({
-  configs: {}
+  configs: {},
+  ordering: {}
 }))
 
 vi.mock('../../ConfigContext', () => ({
@@ -15,14 +17,12 @@ vi.mock('../../LanguageContext', () => ({
 }))
 
 vi.mock('../../ApiContext', () => ({
-  useApi: () => [{}]
+  useApi: () => [mocks.ordering]
 }))
 
 vi.mock('../../EventContext', () => ({
   useEvent: () => [{ on: vi.fn(), off: vi.fn() }]
 }))
-
-import { UtilsProviders, useUtils } from '../index'
 
 const baseConfigs = {
   format_number_decimal_length: { value: 2 },
@@ -267,5 +267,123 @@ describe('UtilsContext parseDistance', () => {
       const parseDistance = renderParseDistance()
       expect(parseDistance(3.8, { separator: '.', thousand: ',' })).toBe('3.8 km')
     })
+  })
+})
+
+describe('UtilsContext getGiftCardPaymethods', () => {
+  const token = 'customer-token'
+  const credentials = { publishable: 'pk_test_123' }
+  let getCredentials
+  let fetchMock
+
+  const mockPaymethodsResponse = (content) => {
+    fetchMock.mockResolvedValue({ json: () => Promise.resolve(content) })
+  }
+
+  const renderGetGiftCardPaymethods = () => {
+    let utils
+    render(
+      <UtilsProviders strategy={strategy}>
+        <DateConsumer onReady={value => { utils = value }} />
+      </UtilsProviders>
+    )
+    return utils.getGiftCardPaymethods
+  }
+
+  beforeEach(() => {
+    mocks.configs = { ...baseConfigs }
+    getCredentials = vi.fn().mockResolvedValue({ content: { result: credentials } })
+    mocks.ordering = {
+      root: 'https://api.example.com/v400/en/mylocal',
+      appId: 'web-app',
+      appInternalName: 'website',
+      setAccessToken: vi.fn(() => ({ paymentCards: () => ({ getCredentials }) }))
+    }
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('returns the project Stripe paymethod id instead of id 1', async () => {
+    mockPaymethodsResponse({
+      error: false,
+      result: [
+        { id: 1, gateway: 'cash', name: 'Cash' },
+        { id: 22, gateway: 'stripe', name: 'Stripe' }
+      ]
+    })
+    const getGiftCardPaymethods = renderGetGiftCardPaymethods()
+
+    const paymethods = await getGiftCardPaymethods(token, {})
+
+    expect(paymethods).toEqual([{ id: 22, gateway: 'stripe', name: 'Stripe', credentials }])
+  })
+
+  it('returns no paymethods when the project has no Stripe paymethod', async () => {
+    mockPaymethodsResponse({ error: false, result: [{ id: 1, gateway: 'cash', name: 'Cash' }] })
+    const getGiftCardPaymethods = renderGetGiftCardPaymethods()
+
+    await expect(getGiftCardPaymethods(token, {})).resolves.toEqual([])
+  })
+
+  it('skips a disabled Stripe paymethod and uses the enabled one', async () => {
+    mockPaymethodsResponse({
+      error: false,
+      result: [
+        { id: 5, gateway: 'stripe', name: 'Old Stripe', enabled: false },
+        { id: 22, gateway: 'stripe', name: 'Stripe', enabled: true }
+      ]
+    })
+    const getGiftCardPaymethods = renderGetGiftCardPaymethods()
+
+    const paymethods = await getGiftCardPaymethods(token, {})
+
+    expect(paymethods.map(method => method.id)).toEqual([22])
+  })
+
+  it('returns no paymethods when the only Stripe paymethod is disabled', async () => {
+    mockPaymethodsResponse({ error: false, result: [{ id: 22, gateway: 'stripe', name: 'Stripe', enabled: false }] })
+    const getGiftCardPaymethods = renderGetGiftCardPaymethods()
+
+    await expect(getGiftCardPaymethods(token, {})).resolves.toEqual([])
+  })
+
+  it('returns no paymethods when the paymethods request rejects', async () => {
+    fetchMock.mockRejectedValue(new Error('Network down'))
+    const getGiftCardPaymethods = renderGetGiftCardPaymethods()
+
+    await expect(getGiftCardPaymethods(token, {})).resolves.toEqual([])
+  })
+
+  it('returns no paymethods when the paymethods response has an error', async () => {
+    mockPaymethodsResponse({ error: true, result: 'Unauthorized' })
+    const getGiftCardPaymethods = renderGetGiftCardPaymethods()
+
+    await expect(getGiftCardPaymethods(token, {})).resolves.toEqual([])
+  })
+
+  it('keeps the Stripe paymethod with null credentials when the credentials request fails', async () => {
+    mockPaymethodsResponse({ error: false, result: [{ id: 22, gateway: 'stripe', name: 'Stripe' }] })
+    getCredentials.mockRejectedValue(new Error('No credentials'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const getGiftCardPaymethods = renderGetGiftCardPaymethods()
+
+    const paymethods = await getGiftCardPaymethods(token, {})
+
+    expect(paymethods).toEqual([{ id: 22, gateway: 'stripe', name: 'Stripe', credentials: null }])
+  })
+
+  it('requests the project paymethods with the session token', async () => {
+    mockPaymethodsResponse({ error: false, result: [] })
+    const getGiftCardPaymethods = renderGetGiftCardPaymethods()
+
+    await getGiftCardPaymethods(token, {})
+
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url.startsWith(`${mocks.ordering.root}/paymethods`)).toBe(true)
+    expect(options.headers.Authorization).toBe(`Bearer ${token}`)
   })
 })
