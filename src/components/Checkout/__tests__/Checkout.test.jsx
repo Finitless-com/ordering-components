@@ -98,6 +98,24 @@ describe('Checkout', () => {
     expect(lastControllerProps.businessDetails).toEqual({ business, loading: false, error: null })
   })
 
+  it('resolves a place refused by the delivery quote with the price the customer had accepted', async () => {
+    cart.mockPlaceCart.mockResolvedValue({ error: true, rejection: { quoteError: null, message: null, totalChanged: true, cart: { total: 50 } } })
+    renderController(Checkout, { businessId: 5, returnQuoteRefusal: true, onPlaceOrderClick: vi.fn() })
+    await waitFor(() => expect(lastControllerProps.businessDetails.loading).toBe(false))
+    const current = cart.mockOrderState.carts['businessId:5']
+    let response
+    await act(async () => { response = await lastControllerProps.handlerClickPlaceOrder(null, {}) })
+    expect(cart.mockPlaceCart).toHaveBeenCalledWith(current.uuid, expect.any(Object), { returnQuoteRefusal: true })
+    expect(response.error).toBe(true)
+    expect(response.result).toBeUndefined()
+    expect(response.rejection).toMatchObject({
+      totalChanged: true,
+      previous: { fee: current.delivery_price_with_discount, total: current.balance ?? current.total }
+    })
+    expect(cart.mockRefreshOrderOptions).not.toHaveBeenCalled()
+    expect(lastControllerProps.placing).toBe(false)
+  })
+
   it('updates selected paymethod', async () => {
     renderController(Checkout, { businessId: 5 })
     await waitFor(() => expect(lastControllerProps.businessDetails.loading).toBe(false))

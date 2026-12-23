@@ -51,7 +51,8 @@ export const Checkout = (props) => {
     isListenOrderUpdate,
     handleOrderRedirect,
     instructionsOptionsDefault,
-    enableCheckoutFieldsRetry
+    enableCheckoutFieldsRetry,
+    returnQuoteRefusal
   } = props
 
   const [ordering] = useApi()
@@ -328,7 +329,24 @@ export const Checkout = (props) => {
     if (paymethodsWithoutSaveCard.includes(_paymethodSelected?.paymethod?.gateway)) {
       delete payload.paymethod_data
     }
-    const result = await placeCart(_cart.uuid, payload)
+    const result = await (returnQuoteRefusal
+      ? placeCart(_cart.uuid, payload, { returnQuoteRefusal })
+      : placeCart(_cart.uuid, payload))
+
+    if (result?.rejection) {
+      // the cart of the answer is already applied: reading the order options again would leave its quote pending
+      if (dismissPlatformPay && _paymethodSelected?.paymethod?.gateway === 'apple_pay') {
+        await dismissPlatformPay()
+      }
+      setPlacing(false)
+      return {
+        error: true,
+        rejection: {
+          ...result.rejection,
+          previous: { fee: _cart.delivery_price_with_discount, total: payload.amount }
+        }
+      }
+    }
 
     if (result?.error || !result) {
       setErrors(result?.result)
@@ -945,7 +963,13 @@ Checkout.propTypes = {
   /**
    * Start with checkout fields loading and expose retryCheckoutFields to UIComponent.
    */
-  enableCheckoutFieldsRetry: PropTypes.bool
+  enableCheckoutFieldsRetry: PropTypes.bool,
+  /**
+   * A place refused because of the delivery quote or a new total shows no alert: handlerClickPlaceOrder
+   * resolves to `{ error: true, rejection: { quoteError, message, totalChanged, cart, previous } }`
+   * (`previous`: the fee and total the customer had accepted). Off by default.
+   */
+  returnQuoteRefusal: PropTypes.bool
   // /**
   //  * handler values from other components
   //  */

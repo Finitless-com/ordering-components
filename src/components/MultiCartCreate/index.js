@@ -12,6 +12,7 @@ export const MultiCartCreate = (props) => {
     UIComponent,
     userId,
     recoverMalformedRefresh,
+    keepQuoteBlockedCarts,
     handleOnRedirectCheckout,
     handleOnRedirectMultiCheckout
   } = props
@@ -102,7 +103,7 @@ export const MultiCartCreate = (props) => {
 
   useEffect(() => {
     if (orderState?.loading || creationStarted.current) return
-    const cartList = getEligibleCartUuids(orderState?.carts)
+    const cartList = getEligibleCartUuids(orderState?.carts, { keepQuoteBlockedCarts })
     if (!cartList.length) return
 
     creationStarted.current = true
@@ -132,5 +133,9 @@ MultiCartCreate.propTypes = {
   /**
    * UI Component, this must be containt all graphic elements and use parent props
    */
-  UIComponent: PropTypes.elementType
+  UIComponent: PropTypes.elementType,
+  /**
+   * Group too the carts that only the delivery quote makes invalid; the multi checkout says why. Off by default.
+   */
+  keepQuoteBlockedCarts: PropTypes.bool
 }

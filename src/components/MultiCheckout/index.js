@@ -13,6 +13,12 @@ import { isBlockingApplePayConfirmError } from '../../utils/applePayConfirm'
 import { getPlaceAmount } from '../../utils/placeAmount'
 import { useReferral } from '../../contexts/ReferralContext'
 import { referralAttributionSettled } from '../../utils/referral'
+import {
+  deliveryQuoteRefusals,
+  groupDeliveryQuoteRefusals,
+  isDeliveryQuoteRefusal,
+  isOnlyDeliveryQuoteInvalid
+} from '../../utils/deliveryQuote'
 
 /**
  * Component to manage Multi businesses checkout page behavior without UI component
@@ -31,7 +37,8 @@ export const MultiCheckout = (props) => {
     isListenOrderUpdate,
     returnUrl,
     urlscheme,
-    requireCheckoutFields
+    requireCheckoutFields,
+    keepQuoteBlockedCarts
   } = props
 
   const qParams = userId ? `?user_id=${userId}` : ''
@@ -48,7 +55,7 @@ export const MultiCheckout = (props) => {
   const [updatingReferralDiscount, setUpdatingReferralDiscount] = useState(false)
   const [referralAttribution, setReferralAttribution] = useState(null)
   const referralApplyRef = useRef(null)
-  const [, { placeMultiCarts, confirmMultiCarts }] = useOrder()
+  const [, { placeMultiCarts, confirmMultiCarts, setAlert }] = useOrder()
   /**
 * Toast state
 */
@@ -72,13 +79,25 @@ export const MultiCheckout = (props) => {
   // `failed` is true after a read that failed, whether or not the API said why (`error` is only what it answered)
   const [checkoutFieldsState, setCheckoutFieldsState] = useState({ fields: [], loading: false, error: null, loaded: false, failed: false })
   const [cartsRequireConfirm, setCartsRequireConfirm] = useState(null)
-  const openCarts = (cartGroup?.result?.carts?.filter(cart => cart?.valid && cart?.status !== 1 && cart?.business_id) || null) || []
+  // What the last place refused, for the carts whose group read does not say it: the group is read
+  // without the payment method of the place. A new method, or a new read, starts over.
+  const [quoteRefusals, setQuoteRefusals] = useState({})
+  const canCheckout = cart => cart?.valid || (keepQuoteBlockedCarts && isOnlyDeliveryQuoteInvalid(cart))
+  const withQuoteRefusal = cart => quoteRefusals[cart?.uuid] && cart?.delivery_quote?.status === 'ok'
+    ? {
+        ...cart,
+        valid: false,
+        valid_delivery_quote: false,
+        delivery_quote: { ...cart.delivery_quote, status: 'error', fee: null, error: quoteRefusals[cart.uuid] }
+      }
+    : cart
+  const openCarts = (cartGroup?.result?.carts?.filter(cart => canCheckout(cart) && cart?.status !== 1 && cart?.business_id) || []).map(withQuoteRefusal)
   const cartsInvalid = (cartGroup?.result?.carts?.filter(cart => cart?.status !== 1) || null) || []
   const totalCartsPrice = openCarts?.length && openCarts.reduce((total, cart) => { return total + cart?.total }, 0)
-  const totalCartsFee = openCarts?.length && openCarts?.filter(cart => cart?.status !== 1 && cart?.valid)?.reduce((total, cart) => { return total + (cart?.delivery_price_with_discount) }, 0)
+  const totalCartsFee = openCarts?.length && openCarts.reduce((total, cart) => { return total + (cart?.delivery_price_with_discount) }, 0)
 
   const groupCarts = (group) => (
-    group?.carts?.filter(cart => cart?.valid && cart?.status !== 1 && cart?.business_id && cart?.uuid) || []
+    group?.carts?.filter(cart => canCheckout(cart) && cart?.status !== 1 && cart?.business_id && cart?.uuid) || []
   )
 
   const fetchCartGroup = useCallback(async () => {
@@ -148,6 +167,28 @@ export const MultiCheckout = (props) => {
     return task.promise
   }, [consumeReferralCode, fetchCartGroup, getReferralCode, ordering, token])
 
+  /**
+   * A refused group place: reads the group again, which is what says the state of each store. The
+   * refusal of the delivery quote or of the total is returned for the screen; any other is an alert.
+   */
+  const handleGroupRefusal = async (response, amount) => {
+    const previous = { fee: totalCartsFee, total: amount }
+    const refusals = deliveryQuoteRefusals(response.error_codes)
+    let group = null
+    try {
+      const { result, error } = await fetchCartGroup()
+      if (!error && result?.uuid) group = result
+    } catch {}
+    const { errors, complete } = groupDeliveryQuoteRefusals({ messages: response.result, refusals, carts: groupCarts(group ?? cartGroup?.result) })
+    const totalChanged = Boolean(group) && Number(getPlaceAmount(group)) !== Number(amount)
+    if (group) setCartGroup(prev => ({ ...prev, loading: false, result: group, error: null }))
+    setQuoteRefusals(errors)
+    if (complete && isDeliveryQuoteRefusal({ messages: response.result, refusals, totalChanged })) {
+      return { quoteErrors: errors, totalChanged, previous }
+    }
+    setAlert({ show: true, content: response.result, status: response.status })
+  }
+
   const handleGroupPlaceOrder = async (confirmPayment) => {
     // opt-in `requireCheckoutFields`: the order waits for the order types' fields (their rules); without it, as before
     if (requireCheckoutFields && !checkoutFieldsState?.loaded) return
@@ -188,11 +229,15 @@ export const MultiCheckout = (props) => {
       }
     }
     setPlacing(true)
-    const { error, result } = await placeMultiCarts(payload, cartUuid)
+    const response = await (keepQuoteBlockedCarts
+      ? placeMultiCarts(payload, cartUuid, { silent: true })
+      : placeMultiCarts(payload, cartUuid))
+    const { error, result } = response
 
     if (error) {
+      const rejection = keepQuoteBlockedCarts ? await handleGroupRefusal(response, payload.amount) : undefined
       setPlacing(false)
-      return
+      return rejection && { error: true, rejection }
     }
 
     if ((result?.paymethod_data?.status === 2 || result?.status === 'payment_incomplete') && actionsBeforePlace) {
@@ -244,6 +289,7 @@ export const MultiCheckout = (props) => {
   }
 
   const handleSelectPaymethod = (paymethod) => {
+    setQuoteRefusals({})
     setPaymethodSelected(paymethod === null
       ? {}
       : {
@@ -402,6 +448,7 @@ export const MultiCheckout = (props) => {
         }
       })
       const { result, error } = await response.json()
+      setQuoteRefusals({})
       setCartGroup({
         ...cartGroup,
         loading: false,
@@ -589,5 +636,12 @@ MultiCheckout.propTypes = {
    * Optional: handleGroupPlaceOrder does nothing until the order types' checkout fields are loaded
    * (the UI says when, and offers `retryCheckoutFields`). Off by default.
    */
-  requireCheckoutFields: PropTypes.bool
+  requireCheckoutFields: PropTypes.bool,
+  /**
+   * Keep in `openCarts` the carts that only the delivery quote makes invalid (`valid_delivery_quote`
+   * false), so the UI can say why and offer a way out, and resolve handleGroupPlaceOrder to
+   * `{ error: true, rejection: { quoteErrors, totalChanged, previous } }` instead of an alert when the
+   * place is refused because of the quote or a new total. Off by default: those carts are left out.
+   */
+  keepQuoteBlockedCarts: PropTypes.bool
 }
