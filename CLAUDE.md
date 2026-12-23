@@ -197,6 +197,7 @@ ApiContext instantiates `new Ordering(settings)` from consumer `config.json` + w
 Shared logic extracted from controllers when reused across multiple components:
 
 - `useGoogleMaps`, `useCartStudent`, `useSelectedStudent`, `useSchools`, `useSchoolStudents`
+- `useDeliveryQuote(cart)`: the state of the cart's delivery quote for a screen (`calculating`, `ok`, `standard`, `blocked`). It reads a `pending` cart again (`refreshCart` of `OrderContext`), because the order options write leaves the quote pending. The rules of the quote live in `utils/deliveryQuote`. The refusals of a place reach the UI only with `returnQuoteRefusal` (`Checkout`) and `keepQuoteBlockedCarts` (`MultiCheckout`, `MultiCartCreate`); off, they are the alert they always were.
 
 Add a hook when **two or more controllers** need the same logic. Keep one-off logic inside the controller.
 

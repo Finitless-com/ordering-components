@@ -16,6 +16,8 @@ import { ORDER_OPTIONS_READ_TIMEOUT_MS, withOrderOptionsTimeout } from './withOr
 import { isUnchangedDriverTip } from './isUnchangedDriverTip'
 import { evictConsumedCart, shouldEvictConsumedCart } from './evictConsumedCart'
 import { toPlacedOrder } from './placedOrder'
+import { deliveryQuoteRefusals, isDeliveryQuoteRefusal } from '../../utils/deliveryQuote'
+import { getPlaceAmount } from '../../utils/placeAmount'
 import {
   mergeCartResult,
   mergeCartsByUpdatedAt,
@@ -37,6 +39,8 @@ dayjs.extend(utc)
 
 const REFERRAL_MAX_PENDING = 20
 const GUEST_DELIVERY_DEADLINE_MS = 15000
+// Above the 8 seconds the API may wait for the delivery quotes of a cart
+const CART_READ_TIMEOUT_MS = 15000
 
 /**
  * Create OrderContext
@@ -215,6 +219,8 @@ export const OrderProvider = ({
     resolveOrderOptionsCarts(previous, cartTransferSession.filterCarts?.(incoming) ?? incoming).carts
 
   const intervalRetriesRef = useRef(null)
+  // The last read of each cart by `refreshCart`, by uuid: an older answer is not applied.
+  const cartReads = useRef({})
   // The last write that carried an order `type` (see `ignoreStaleTypeResponses`).
   const typeWriteSeq = useRef(0)
   // The URL's UTM visit this page load already captured, and the queue of captures.
@@ -1502,7 +1508,7 @@ export const OrderProvider = ({
         paymethod_data: paymethodData,
         user_id: userCustomerId ?? session.user.id
       }
-      const { content: { error, result } } = await ordering.setAccessToken(session.token).carts().changePaymethod(body, {
+      const { content: { error, result }, status } = await ordering.setAccessToken(session.token).carts().changePaymethod(body, {
         headers: {
           'X-Socket-Id-X': socket?.getId(),
           'X-Country-Code-X': countryCode
@@ -1510,6 +1516,8 @@ export const OrderProvider = ({
       })
       if (!error) {
         events.emit('cart_updated', result)
+      } else {
+        setAlert({ show: true, content: result, status })
       }
       setState(prevState => {
         const newCarts = { ...prevState.carts }
@@ -1652,9 +1660,51 @@ export const OrderProvider = ({
   }
 
   /**
-   * Place cart
+   * Read one cart again. It is how a cart whose `delivery_quote` is `pending` gets its quote: the
+   * order options write leaves it pending and only a read or a write of the cart asks for it.
+   * It does not touch `loading`, and when a newer read of the same cart started meanwhile its
+   * answer is dropped (`superseded`).
+   * @param {string} cartUuid
+   * @returns {Promise<{ error: boolean, result: any, superseded?: boolean }>}
    */
-  const placeCart = async (cardId, data) => {
+  const refreshCart = async (cartUuid) => {
+    const read = {}
+    cartReads.current[cartUuid] = read
+    let timer
+    try {
+      const customerFromLocalStorage = await strategy.getItem('user-customer', true)
+      const userCustomerId = customerFromLocalStorage?.id
+      const request = ordering.setAccessToken(session.token).carts(cartUuid).get({
+        headers: { 'X-Socket-Id-X': socket?.getId() },
+        ...(userCustomerId && { query: { user_id: userCustomerId } })
+      })
+      const timeout = new Promise((resolve, reject) => {
+        timer = globalThis.setTimeout(() => reject(new Error('Cart read timed out')), CART_READ_TIMEOUT_MS)
+      })
+      const { content: { error, result } } = await Promise.race([request, timeout])
+      if (cartReads.current[cartUuid] !== read) return { error: false, result, superseded: true }
+      if (!error && result?.uuid && result.status !== 1) {
+        setState(prevState => ({ ...prevState, carts: mergeCartResult(prevState.carts, result) }))
+      }
+      return { error: Boolean(error), result }
+    } catch (err) {
+      return { error: true, result: [err.message], superseded: cartReads.current[cartUuid] !== read }
+    } finally {
+      globalThis.clearTimeout(timer)
+    }
+  }
+
+  /**
+   * Place cart
+   * @param {string} cardId
+   * @param {object} data
+   * @param {object} [options]
+   * @param {boolean} [options.returnQuoteRefusal=false] A place refused only because of the delivery
+   * quote, or because the total changed, shows no alert: the cart the API answered is applied and
+   * the call returns `{ error: true, rejection: { quoteError, message, totalChanged, cart } }` for
+   * the screen to show it. Off, every refusal shows the alert and returns undefined, as before.
+   */
+  const placeCart = async (cardId, data, { returnQuoteRefusal = false } = {}) => {
     try {
       setState({ ...state, loading: true })
       const countryCode = await strategy.getItem('country-code')
@@ -1675,7 +1725,23 @@ export const OrderProvider = ({
       if (userAgent) {
         headers = { ...headers, 'User-Agent': userAgent }
       }
-      const { content: { error, result }, status } = await ordering.setAccessToken(session.token).carts(cardId).place(body, { headers })
+      const { content: { error, result, error_codes: errorCodes, cart: refusedCart }, status } = await ordering.setAccessToken(session.token).carts(cardId).place(body, { headers })
+      if (error && returnQuoteRefusal) {
+        const refusals = deliveryQuoteRefusals(errorCodes)
+        const totalChanged = Boolean(refusedCart) && Number(getPlaceAmount(refusedCart)) !== Number(body.amount)
+        if (isDeliveryQuoteRefusal({ messages: result, refusals, totalChanged })) {
+          setState(prevState => ({ ...prevState, carts: mergeCartResult(prevState.carts, refusedCart), loading: false }))
+          return {
+            error: true,
+            rejection: {
+              quoteError: refusals[0] ?? null,
+              message: refusals.length && Array.isArray(result) ? result[result.length - 1] : null,
+              totalChanged,
+              cart: refusedCart ?? null
+            }
+          }
+        }
+      }
       if (!error) {
         if (result.status !== 1) {
           state.carts = { ...state.carts, [`businessId:${result.business_id}`]: result }
@@ -1714,8 +1780,13 @@ export const OrderProvider = ({
 
   /**
    * Place multi carts
+   * @param {object} data
+   * @param {string} cartUuid
+   * @param {object} [options]
+   * @param {boolean} [options.silent=false] A refusal shows no alert: the caller shows it, with the
+   * `error_codes` and `status` of the answer
    */
-  const placeMultiCarts = async (data, cartUuid) => {
+  const placeMultiCarts = async (data, cartUuid, { silent = false } = {}) => {
     try {
       setState({ ...state, loading: true })
       const countryCode = await strategy.getItem('country-code')
@@ -1742,7 +1813,7 @@ export const OrderProvider = ({
       }
 
       const response = await fetch(`${ordering.root}/cart_groups/${cartUuid}/place`, requestOptions)
-      const { error, result } = await response.json()
+      const { error, result, error_codes: errorCodes } = await response.json()
       if (!error) {
         result.carts.forEach(cart => {
           state.carts = withoutCart(state.carts, `businessId:${cart.business_id}`)
@@ -1752,11 +1823,11 @@ export const OrderProvider = ({
             } catch (e) {}
           }
         })
-      } else {
+      } else if (!silent) {
         setAlert({ show: true, content: result, status: response?.status })
       }
       setState({ ...state, loading: false })
-      return { error, result }
+      return { error, result, ...(error && silent && { error_codes: errorCodes ?? [], status: response?.status }) }
     } catch (err) {
       setState({ ...state, loading: false })
       return {
@@ -2318,6 +2389,7 @@ export const OrderProvider = ({
     applyOffer,
     removeOffer,
     changeDriverTip,
+    refreshCart,
     placeCart,
     confirmCart,
     reorder,
@@ -2422,6 +2494,7 @@ export const useOrder = () => {
     updateProduct: warningMessage,
     clearCart: warningMessage,
     applyCoupon: warningMessage,
+    refreshCart: warningMessage,
     placeCart: warningMessage,
     confirmCart: warningMessage,
     setAlert: warningMessage,

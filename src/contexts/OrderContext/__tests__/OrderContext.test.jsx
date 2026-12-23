@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   addProduct: vi.fn(),
   place: vi.fn(),
+  cartGet: vi.fn(),
+  changePaymethod: vi.fn(),
   orderOptionsGet: vi.fn(),
   orderOptionsSave: vi.fn(),
   orderTypesAllowed: '',
@@ -53,7 +55,9 @@ vi.mock('../../ApiContext', () => ({
         confirmWithData: mocks.confirmWithData,
         confirm: mocks.confirm,
         addProduct: mocks.addProduct,
-        place: mocks.place
+        place: mocks.place,
+        get: mocks.cartGet,
+        changePaymethod: mocks.changePaymethod
       }),
       users: () => ({
         addresses: addressId => addressId
@@ -507,6 +511,100 @@ describe('OrderContext placeCart', () => {
       total: 8000,
       paymethod: 'cash'
     }))
+  })
+})
+
+describe('OrderContext delivery quote', () => {
+  const strategy = { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() }
+  const Alert = vi.fn(() => null)
+  const cart = (changes) => ({ uuid: 'cart-3', business_id: 3, status: 0, total: 20, balance: 20, updated_at: '2026-12-23 10:00:00', ...changes })
+  const pending = cart({ delivery_quote: { status: 'pending' }, valid_delivery_quote: true })
+  const quoted = cart({ total: 23, balance: 23, delivery_quote: { status: 'ok', fee: 5 }, valid_delivery_quote: true })
+  const shownAlert = () => Alert.mock.calls.at(-1)[0]
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    strategy.getItem.mockResolvedValue(null)
+    render(<OrderProvider strategy={strategy} Alert={Alert}><OrderProbe /></OrderProvider>)
+    await act(async () => { orderActions.setStateValues({ carts: { 'businessId:3': pending } }) })
+  })
+
+  it('refreshCart reads the cart and applies its quote without touching loading', async () => {
+    mocks.cartGet.mockResolvedValue({ content: { error: false, result: quoted } })
+    const loading = orderState.loading
+    let response
+    await act(async () => { response = await orderActions.refreshCart('cart-3') })
+    expect(response).toEqual({ error: false, result: quoted })
+    expect(orderState.carts['businessId:3'].delivery_quote).toEqual({ status: 'ok', fee: 5 })
+    expect(orderState.loading).toBe(loading)
+  })
+
+  it('refreshCart drops the answer of an older read of the same cart', async () => {
+    let answerFirst
+    mocks.cartGet
+      .mockImplementationOnce(() => new Promise(resolve => { answerFirst = resolve }))
+      .mockResolvedValueOnce({ content: { error: false, result: quoted } })
+    let first
+    await act(async () => { first = orderActions.refreshCart('cart-3') })
+    await act(async () => { await orderActions.refreshCart('cart-3') })
+    await act(async () => { answerFirst({ content: { error: false, result: pending } }) })
+    expect((await first).superseded).toBe(true)
+    expect(orderState.carts['businessId:3'].delivery_quote.status).toBe('ok')
+  })
+
+  it('refreshCart reports a failed read and keeps the cart', async () => {
+    mocks.cartGet.mockRejectedValue(new Error('offline'))
+    let response
+    await act(async () => { response = await orderActions.refreshCart('cart-3') })
+    expect(response).toMatchObject({ error: true, result: ['offline'] })
+    expect(orderState.carts['businessId:3'].delivery_quote.status).toBe('pending')
+  })
+
+  it('shows the API error of a payment method change', async () => {
+    mocks.changePaymethod.mockResolvedValue({ status: 400, content: { error: true, result: ['Not in cash'] } })
+    let changed
+    await act(async () => { changed = await orderActions.changePaymethod(3, 1, '{}') })
+    expect(changed).toBe(false)
+    expect(shownAlert()).toMatchObject({ open: true, content: ['Not in cash'], status: 400 })
+  })
+
+  const blocked = cart({ delivery_quote: { status: 'error', error: 'out_of_area' }, valid_delivery_quote: false })
+  const refusal = { error: true, result: ['No delivery here'], error_codes: ['cart.delivery_quote.out_of_area'], cart: blocked }
+
+  it('returns a place refused by the quote, with its cart applied and no alert', async () => {
+    mocks.place.mockResolvedValue({ status: 400, content: refusal })
+    let response
+    await act(async () => { response = await orderActions.placeCart('cart-3', { amount: 20 }, { returnQuoteRefusal: true }) })
+    expect(response).toEqual({
+      error: true,
+      rejection: { quoteError: 'out_of_area', message: 'No delivery here', totalChanged: false, cart: blocked }
+    })
+    expect(orderState.carts['businessId:3'].valid_delivery_quote).toBe(false)
+    expect(shownAlert().open).toBe(false)
+    expect(mocks.place).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns a place refused because the total changed', async () => {
+    mocks.place.mockResolvedValue({ status: 400, content: { error: true, result: ['ERROR_CART_PLACE_TOTAL_DIFFERENT'], cart: quoted } })
+    let response
+    await act(async () => { response = await orderActions.placeCart('cart-3', { amount: 20 }, { returnQuoteRefusal: true }) })
+    expect(response.rejection).toMatchObject({ quoteError: null, message: null, totalChanged: true })
+    expect(orderState.carts['businessId:3'].total).toBe(23)
+    expect(shownAlert().open).toBe(false)
+  })
+
+  it('alerts when the place was refused for something else too, and without the option', async () => {
+    mocks.place.mockResolvedValue({ status: 400, content: { ...refusal, result: ['No delivery here', 'Store closed'] } })
+    let response
+    await act(async () => { response = await orderActions.placeCart('cart-3', { amount: 20 }, { returnQuoteRefusal: true }) })
+    expect(response).toBeUndefined()
+    expect(shownAlert()).toMatchObject({ open: true, content: ['No delivery here', 'Store closed'] })
+
+    await act(async () => { orderActions.setAlert({ show: false }) })
+    mocks.place.mockResolvedValue({ status: 400, content: refusal })
+    await act(async () => { response = await orderActions.placeCart('cart-3', { amount: 20 }) })
+    expect(response).toBeUndefined()
+    expect(shownAlert()).toMatchObject({ open: true, content: ['No delivery here'] })
   })
 })
 

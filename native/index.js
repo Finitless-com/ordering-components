@@ -147,6 +147,7 @@ import { useCartStudent } from '../src/hooks/useCartStudent'
 import { useSchools } from '../src/hooks/useSchools'
 import { useSelectedStudent } from '../src/hooks/useSelectedStudent'
 import { useFreeDeliveryProgress } from '../src/hooks/useFreeDeliveryProgress'
+import { useDeliveryQuote } from '../src/hooks/useDeliveryQuote'
 import { SCHOOL_ALLERGENS, SCHOOL_DIETARY_TAGS } from '../src/constants/school'
 
 export {
@@ -326,6 +327,7 @@ export {
   useSchools,
   useSelectedStudent,
   useFreeDeliveryProgress,
+  useDeliveryQuote,
   // Constants
   CODES,
   TIMEZONES,

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, waitFor } from '@testing-library/react'
 import { renderController, lastControllerProps } from '../../../__tests__/helpers/renderController'
 
@@ -26,7 +26,8 @@ vi.mock('../../../contexts/SessionContext', () => ({
 
 vi.mock('../../../contexts/OrderContext', () => ({
   useOrder: () => [cart.mockOrderState, {
-    placeMultiCarts: cart.mockPlaceMultiCarts
+    placeMultiCarts: cart.mockPlaceMultiCarts,
+    setAlert: mockSetAlert
   }]
 }))
 
@@ -37,6 +38,8 @@ vi.mock('../../../contexts/ApiContext', () => ({
 vi.mock('../../../contexts/WebsocketContext', () => ({
   useWebsocket: () => ({ getId: () => 'socket-14' })
 }))
+
+const mockSetAlert = vi.hoisted(() => vi.fn())
 
 const referral = vi.hoisted(() => ({
   getReferralCode: vi.fn(),
@@ -182,6 +185,81 @@ describe('MultiCheckout', () => {
     expect(payload.amount).toBe(33)
     expect(payload).not.toHaveProperty('referral_code')
     expect(cart.mockCartSet).toHaveBeenCalledTimes(2)
+  })
+
+  describe('delivery quote', () => {
+    const ready = { uuid: 'a', business_id: 1, business: { name: 'Bakery' }, status: 0, valid: true, total: 10, delivery_price_with_discount: 2 }
+    const quoted = { uuid: 'b', business_id: 2, business: { name: 'Wine' }, status: 0, valid: true, total: 20, delivery_price_with_discount: 5, delivery_quote: { status: 'ok', fee: 5 }, valid_delivery_quote: true }
+    const blocked = { ...quoted, valid: false, delivery_quote: { status: 'error', error: 'out_of_area' }, valid_delivery_quote: false }
+    let carts
+    let balance
+    let originalFetch
+
+    beforeEach(() => {
+      mockSetAlert.mockClear()
+      carts = [ready, quoted]
+      balance = 30
+      originalFetch = global.fetch
+      global.fetch = vi.fn(async (url) => ({
+        json: async () => String(url).includes('/cart_groups/')
+          ? { error: false, result: { uuid: 'g', status: 'pending', balance, carts } }
+          : { error: false, result: [] }
+      }))
+    })
+    afterEach(() => { global.fetch = originalFetch })
+
+    const open = async (props) => {
+      renderController(MultiCheckout, { cartUuid: 'g', ...props })
+      await waitFor(() => expect(lastControllerProps.cartGroup.loading).toBe(false))
+    }
+    const place = async () => {
+      let response
+      await act(async () => { response = await lastControllerProps.handleGroupPlaceOrder() })
+      return response
+    }
+
+    it('leaves out a blocked cart, as before, unless keepQuoteBlockedCarts', async () => {
+      carts = [ready, blocked]
+      await open()
+      expect(lastControllerProps.openCarts.map(({ uuid }) => uuid)).toEqual(['a'])
+      await open({ keepQuoteBlockedCarts: true })
+      expect(lastControllerProps.openCarts.map(({ uuid }) => uuid)).toEqual(['a', 'b'])
+    })
+
+    it('never keeps a cart that is invalid for another reason', async () => {
+      carts = [ready, { ...blocked, valid_schedule: false }]
+      await open({ keepQuoteBlockedCarts: true })
+      expect(lastControllerProps.openCarts.map(({ uuid }) => uuid)).toEqual(['a'])
+    })
+
+    it('marks the store a place refused, until the payment method changes', async () => {
+      await open({ keepQuoteBlockedCarts: true })
+      cart.mockPlaceMultiCarts.mockResolvedValue({ error: true, status: 400, result: ['Wine: Not in cash'], error_codes: ['cart.delivery_quote.cash_not_supported'] })
+      const response = await place()
+      expect(cart.mockPlaceMultiCarts).toHaveBeenCalledWith(expect.any(Object), 'g', { silent: true })
+      expect(response.rejection).toMatchObject({ quoteErrors: { b: 'cash_not_supported' }, totalChanged: false })
+      expect(lastControllerProps.openCarts[1]).toMatchObject({ valid_delivery_quote: false, delivery_quote: { status: 'error', error: 'cash_not_supported' } })
+      expect(mockSetAlert).not.toHaveBeenCalled()
+      act(() => { lastControllerProps.handleSelectPaymethod({ paymethod: { id: 9 } }) })
+      expect(lastControllerProps.openCarts[1].valid_delivery_quote).toBe(true)
+    })
+
+    it('returns the previous price when the total changed', async () => {
+      await open({ keepQuoteBlockedCarts: true })
+      cart.mockPlaceMultiCarts.mockResolvedValue({ error: true, status: 400, result: ['Total changed'], error_codes: [] })
+      balance = 33
+      const response = await place()
+      expect(response.rejection).toEqual({ quoteErrors: {}, totalChanged: true, previous: { fee: 7, total: 30 } })
+      expect(lastControllerProps.cartGroup.result.balance).toBe(33)
+      expect(mockSetAlert).not.toHaveBeenCalled()
+    })
+
+    it('alerts any other refusal', async () => {
+      await open({ keepQuoteBlockedCarts: true })
+      cart.mockPlaceMultiCarts.mockResolvedValue({ error: true, status: 400, result: ['Store closed'], error_codes: [] })
+      expect(await place()).toBeUndefined()
+      expect(mockSetAlert).toHaveBeenCalledWith({ show: true, content: ['Store closed'], status: 400 })
+    })
   })
 
   it('places multi-cart order on success', async () => {

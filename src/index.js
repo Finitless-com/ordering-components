@@ -212,6 +212,7 @@ import { useCartStudent } from './hooks/useCartStudent'
 import { useSchools } from './hooks/useSchools'
 import { useSelectedStudent } from './hooks/useSelectedStudent'
 import { useFreeDeliveryProgress } from './hooks/useFreeDeliveryProgress'
+import { useDeliveryQuote } from './hooks/useDeliveryQuote'
 import { SCHOOL_ALLERGENS, SCHOOL_DIETARY_TAGS } from './constants/school'
 
 export {
@@ -456,6 +457,7 @@ export {
   useSchools,
   useSelectedStudent,
   useFreeDeliveryProgress,
+  useDeliveryQuote,
   SCHOOL_ALLERGENS,
   SCHOOL_DIETARY_TAGS,
   // Constants
