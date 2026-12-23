@@ -7,6 +7,9 @@ import { useApi } from '../../contexts/ApiContext'
 import { useConfig } from '../../contexts/ConfigContext'
 import { useSession } from '../../contexts/SessionContext'
 
+// Firebase rejects with these codes when the user closes the Google popup or opens another one
+const POPUP_CANCELLED_CODES = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request']
+
 export const FirebaseGoogleLoginButton = (props) => {
   const {
     UIComponent,
@@ -23,11 +26,15 @@ export const FirebaseGoogleLoginButton = (props) => {
    * handling response of Google
    */
   const signInWithGoogle = async () => {
+    if (actionState.loading) return
+    setActionState({ loading: true, error: null })
     try {
-      firebase.initializeApp({
-        apiKey: configs?.google_login_api_key?.value,
-        authDomain: configs?.google_login_auth_domain?.value
-      })
+      if (!firebase.getApps().length) {
+        firebase.initializeApp({
+          apiKey: configs?.google_login_api_key?.value,
+          authDomain: configs?.google_login_auth_domain?.value
+        })
+      }
       const auth = getAuth()
       const googleProvider = new GoogleAuthProvider()
       googleProvider.setCustomParameters({ prompt: 'select_account' })
@@ -35,9 +42,10 @@ export const FirebaseGoogleLoginButton = (props) => {
       const response = await signInWithPopup(auth, googleProvider)
       handleSigninSuccess(response._tokenResponse)
     } catch (error) {
+      const isCancelled = POPUP_CANCELLED_CODES.includes(error?.code)
       setActionState({
         loading: false,
-        error: [error.message]
+        error: isCancelled ? null : [error.message]
       })
     }
   }
