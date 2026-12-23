@@ -30,6 +30,7 @@ export const BusinessList = (props) => {
     asDashboard,
     paginationSettings,
     customLocation,
+    customParams,
     propsToFetch,
     onBusinessClick,
     windowPathname,
@@ -115,6 +116,9 @@ export const BusinessList = (props) => {
           }
       if (isCustomerMode) {
         parameters.disabled_business = true
+      }
+      if (customParams) {
+        parameters = { ...parameters, ...customParams }
       }
       if (orderByValue) {
         parameters = {
@@ -476,7 +480,8 @@ export const BusinessList = (props) => {
     orderByValue,
     maxDeliveryFee,
     businessId,
-    JSON.stringify(customLocation)
+    JSON.stringify(customLocation),
+    JSON.stringify(customParams)
   ])
 
   useEffect(() => {
@@ -497,7 +502,8 @@ export const BusinessList = (props) => {
     orderByValue,
     maxDeliveryFee,
     businessId,
-    JSON.stringify(customLocation)
+    JSON.stringify(customLocation),
+    JSON.stringify(customParams)
   ])
 
   useLayoutEffect(() => {

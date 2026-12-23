@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { waitFor } from '@testing-library/react'
-import { renderController, lastControllerProps } from '../../../__tests__/helpers/renderController'
+import { waitFor, render } from '@testing-library/react'
+import { renderController, lastControllerProps, ControllerUI } from '../../../__tests__/helpers/renderController'
 
 const biz = vi.hoisted(() => {
   const h = require('../../../__tests__/helpers/businessDiscoveryTestHelpers')
@@ -58,6 +58,7 @@ vi.mock('../../../contexts/WebsocketContext', () => ({
   useWebsocket: () => biz.mockSocket
 }))
 
+import React from 'react'
 import { BusinessList } from '../index'
 
 describe('BusinessList', () => {
@@ -338,5 +339,43 @@ describe('BusinessList', () => {
     } finally {
       process.off('unhandledRejection', onUnhandled)
     }
+  })
+  describe('customParams', () => {
+    const businessUrls = () => global.fetch.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/businesses?'))
+    const renderList = (customParams) => (
+      <BusinessList UIComponent={ControllerUI} isOrderStateReady avoidRefreshUserInfo customParams={customParams} />
+    )
+
+    it('sends customParams with the businesses request', async () => {
+      renderController(BusinessList, { isOrderStateReady: true, avoidRefreshUserInfo: true, customParams: { only_with_services: 1 } })
+      await waitFor(() => expect(lastControllerProps.businessesList.loading).toBe(false))
+      expect(businessUrls().length).toBeGreaterThan(0)
+      businessUrls().forEach((url) => expect(url).toContain('only_with_services=1'))
+    })
+
+    it('sends no extra param without customParams', async () => {
+      renderController(BusinessList, { isOrderStateReady: true, avoidRefreshUserInfo: true })
+      await waitFor(() => expect(lastControllerProps.businessesList.loading).toBe(false))
+      expect(businessUrls().length).toBeGreaterThan(0)
+      businessUrls().forEach((url) => expect(url).not.toContain('only_with_services'))
+    })
+
+    it('does not refetch for a new object with the same content', async () => {
+      const { rerender } = render(renderList({ only_with_services: 1 }))
+      await waitFor(() => expect(lastControllerProps.businessesList.loading).toBe(false))
+      const before = businessUrls().length
+      rerender(renderList({ only_with_services: 1 }))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(businessUrls().length).toBe(before)
+    })
+
+    it('refetches when the content changes', async () => {
+      const { rerender } = render(renderList({ only_with_services: 1 }))
+      await waitFor(() => expect(lastControllerProps.businessesList.loading).toBe(false))
+      const before = businessUrls().length
+      rerender(renderList({ only_with_services: 0 }))
+      await waitFor(() => expect(businessUrls().length).toBeGreaterThan(before))
+      expect(businessUrls().at(-1)).toContain('only_with_services=0')
+    })
   })
 })
