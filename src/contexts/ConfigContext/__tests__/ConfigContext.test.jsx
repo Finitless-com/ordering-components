@@ -7,16 +7,15 @@ import { EventProvider, useEvent } from '../../EventContext'
 import { OptimizationLoadProvider, useOptimizationLoad } from '../../OptimizationLoadContext'
 import { WebStrategy } from '../../../webStrategy'
 
-const mocks = vi.hoisted(() => ({ ordering: {} }))
+const mocks = vi.hoisted(() => ({ ordering: {}, languageState: { loading: false } }))
 
 vi.mock('../../ApiContext', () => ({
   useApi: () => [mocks.ordering]
 }))
 
 vi.mock('../../LanguageContext', () => {
-  const languageState = { loading: false }
   const t = (_key, fallback) => fallback
-  return { useLanguage: () => [languageState, t] }
+  return { useLanguage: () => [mocks.languageState, t] }
 })
 
 const entry = (value, extra) => ({ value, ...extra })
@@ -86,6 +85,14 @@ const switchProject = async (view, project, get, props) => {
   mocks.ordering = createOrdering(project, get)
   view.rerender(<Tree {...props} />)
   await flush()
+}
+
+const changeLanguage = async (view, props) => {
+  for (const loading of [true, false]) {
+    mocks.languageState = { loading }
+    view.rerender(<Tree {...props} />)
+    await flush()
+  }
 }
 
 describe('ConfigProvider keeps the project currency', () => {
@@ -194,7 +201,8 @@ describe('ConfigProvider keeps the project currency', () => {
     await mount()
 
     expect(probe.price).toBe('£ 18.50')
-    expect(Object.keys(probe.configState.configs).sort()).toEqual(Object.keys(formatConfigs('£')).sort())
+    expect(probe.configState.configs).toEqual({})
+    expect(probe.configState.loading).toBe(false)
     const stored = Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i))
     expect(stored).toHaveLength(1)
     expect(stored[0]).toContain('vines')
@@ -322,5 +330,42 @@ describe('ConfigProvider keeps the project currency', () => {
 
     expect(probe.price).toBe('£ 18.50')
     expect(get).not.toHaveBeenCalled()
+  })
+
+  describe('a language change during a country refresh', () => {
+    const props = { settings: { useOptimizeLoad: true } }
+    const mountWithHandedConfigs = async (get) => {
+      vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+        json: () => Promise.resolve({ error: false, result: { configs: poundConfigs } })
+      })))
+      mocks.ordering = createOrdering('vines', get)
+      const view = await mount(props)
+      await act(async () => { probe.events.emit('country_code_changed', 'ES') })
+      await flush()
+      return view
+    }
+
+    it('keeps the answer of the request in flight', async () => {
+      let answerCountry
+      const view = await mountWithHandedConfigs(vi.fn(() => new Promise(resolve => { answerCountry = resolve })))
+      await changeLanguage(view, props)
+
+      await act(async () => { answerCountry({ content: { error: false, result: euroConfigs } }) })
+      await flush()
+
+      expect(probe.price).toBe('€ 18.50')
+    })
+
+    it('keeps the retry that is waiting', async () => {
+      const get = vi.fn().mockImplementationOnce(offline).mockImplementation(() => answer(euroConfigs))
+      const view = await mountWithHandedConfigs(get)
+      await changeLanguage(view, props)
+      expect(probe.price).toBe('£ 18.50')
+
+      await flush(2000)
+
+      expect(get).toHaveBeenLastCalledWith({ headers: { 'X-Country-Code-X': 'ES' } })
+      expect(probe.price).toBe('€ 18.50')
+    })
   })
 })

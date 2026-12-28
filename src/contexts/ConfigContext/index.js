@@ -161,10 +161,13 @@ export const ConfigProvider = ({ children, strategy }) => {
   const loadedProjectRef = useRef(null)
   // Project that the configs of the optimized first load belong to
   const handedConfigsRef = useRef(null)
+  // Project whose direct request is in flight or waiting for its retry
+  const directRequestProjectRef = useRef(null)
   const latestRef = useRef({})
 
   const cancelPendingRequests = () => {
     requestIdRef.current += 1
+    directRequestProjectRef.current = null
     clearTimeout(retryTimerRef.current)
   }
 
@@ -193,15 +196,17 @@ export const ConfigProvider = ({ children, strategy }) => {
     const requestId = requestIdRef.current
     const isStale = () => requestId !== requestIdRef.current
     const project = ordering?.project
+    if (!handedResult) directRequestProjectRef.current = project
 
     const handleFailure = async () => {
       if (loadedProjectRef.current === project) {
         setState(prevState => ({ ...prevState, loading: false }))
       } else {
-        const storedConfigs = project ? await readStorage(getStoredFormatKey(project), true) : null
+        const formatConfigs = project ? await readStorage(getStoredFormatKey(project), true) : null
         if (isStale()) return
         loadedProjectRef.current = null
-        setState(prevState => ({ ...prevState, loading: false, configs: storedConfigs ?? {} }))
+        // Consumers read empty configs as "not loaded", so the stored format goes apart
+        setState(prevState => ({ ...prevState, loading: false, configs: {}, formatConfigs }))
       }
       if (!project) return
       const delay = retryDelaysMs[Math.min(attempt, retryDelaysMs.length - 1)]
@@ -283,8 +288,9 @@ export const ConfigProvider = ({ children, strategy }) => {
       }
 
       loadedProjectRef.current = project
-      setState(prevState => ({ ...prevState, loading: false, configs: configsResult }))
+      setState(prevState => ({ ...prevState, loading: false, configs: configsResult, formatConfigs: null }))
       if (!handedResult) {
+        directRequestProjectRef.current = null
         // Publishing over the configs of another project would mix both
         const owner = handedConfigsRef.current
         if (!owner || owner.project === project) {
@@ -315,7 +321,7 @@ export const ConfigProvider = ({ children, strategy }) => {
     if (languageState.loading || optimizationLoad.loading) return
     if (!ordering?.project) {
       loadedProjectRef.current = null
-      setState(prevState => ({ ...prevState, loading: false, configs: {} }))
+      setState(prevState => ({ ...prevState, loading: false, configs: {}, formatConfigs: null }))
       return
     }
 
@@ -324,6 +330,10 @@ export const ConfigProvider = ({ children, strategy }) => {
       handedConfigsRef.current = { configs: optimizedConfigs, project: ordering.project }
     }
     const isHandedUsable = !!optimizedConfigs && handedConfigsRef.current.project === ordering.project
+
+    // The good configs stay until the newer direct request answers
+    const isDirectRequestPending = directRequestProjectRef.current === ordering.project
+    if (isDirectRequestPending && loadedProjectRef.current === ordering.project) return
 
     loadConfigs({
       handedResult: isHandedUsable
