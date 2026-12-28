@@ -1,4 +1,4 @@
-import React, { createContext, useState, useContext, useEffect } from 'react'
+import React, { createContext, useState, useContext, useEffect, useRef } from 'react'
 import { useApi } from '../ApiContext'
 import { useLanguage } from '../LanguageContext'
 import { useEvent } from '../EventContext'
@@ -21,6 +21,40 @@ const pickDictionaryConfigs = (result, keys) => {
     if (result[key]) picked[key] = result[key]
     return picked
   }, {})
+}
+
+// Kept on the device so prices keep their format when the app starts without the configs
+const storedFormatConfigKeys = [
+  'format_number_currency',
+  'currency_position',
+  'format_number_decimal_length',
+  'format_number_decimal_separator',
+  'format_number_thousand_separator'
+]
+const getStoredFormatKey = (project) => `configs-currency-format-${project}`
+
+// The last delay repeats until the request succeeds
+const retryDelaysMs = [2000, 5000, 15000, 30000, 60000]
+const ipLocationTimeoutMs = 3000
+
+const fetchIpLocation = async () => {
+  let timer
+  const timeout = new Promise(resolve => {
+    timer = setTimeout(() => resolve(null), ipLocationTimeoutMs)
+  })
+  const request = async () => {
+    try {
+      const response = await fetch('https://ipapi.co/json/')
+      return response.status === 200 ? await response.json() : null
+    } catch (error) {
+      return null
+    }
+  }
+  try {
+    return await Promise.race([request(), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /**
@@ -120,10 +154,71 @@ export const ConfigProvider = ({ children, strategy }) => {
     }
   }
 
-  const refreshConfigs = async (newCountryCode, configs = null) => {
+  // A newer request makes the answers of the older ones stale
+  const requestIdRef = useRef(0)
+  const retryTimerRef = useRef(null)
+  // Project of the configs in memory, only when they came from a successful request
+  const loadedProjectRef = useRef(null)
+  // Project that the configs of the optimized first load belong to
+  const handedConfigsRef = useRef(null)
+  // Project whose direct request is in flight or waiting for its retry
+  const directRequestProjectRef = useRef(null)
+  const latestRef = useRef({})
+
+  const cancelPendingRequests = () => {
+    requestIdRef.current += 1
+    directRequestProjectRef.current = null
+    clearTimeout(retryTimerRef.current)
+  }
+
+  const readStorage = async (key, isJson) => {
     try {
-      !state.loading && setState({ ...state, loading: true })
-      const countryCode = newCountryCode ?? await strategy.getItem('country-code')
+      return await strategy.getItem(key, isJson)
+    } catch (error) {
+      return null
+    }
+  }
+
+  const storeFormatConfigs = async (project, configs) => {
+    const formatConfigs = storedFormatConfigKeys.reduce((picked, key) => {
+      if (configs?.[key]) picked[key] = configs[key]
+      return picked
+    }, {})
+    try {
+      await strategy.setItem(getStoredFormatKey(project), formatConfigs, true)
+    } catch (error) {
+      // The stored copy is only a fallback
+    }
+  }
+
+  const loadConfigs = async ({ countryCode: newCountryCode, handedResult = null, isQuiet = false, attempt = 0 }) => {
+    cancelPendingRequests()
+    const requestId = requestIdRef.current
+    const isStale = () => requestId !== requestIdRef.current
+    const project = ordering?.project
+    if (!handedResult) directRequestProjectRef.current = project
+
+    const handleFailure = async () => {
+      if (loadedProjectRef.current === project) {
+        setState(prevState => ({ ...prevState, loading: false }))
+      } else {
+        const formatConfigs = project ? await readStorage(getStoredFormatKey(project), true) : null
+        if (isStale()) return
+        loadedProjectRef.current = null
+        // Consumers read empty configs as "not loaded", so the stored format goes apart
+        setState(prevState => ({ ...prevState, loading: false, configs: {}, formatConfigs }))
+      }
+      if (!project) return
+      const delay = retryDelaysMs[Math.min(attempt, retryDelaysMs.length - 1)]
+      retryTimerRef.current = setTimeout(() => {
+        latestRef.current.loadConfigs({ countryCode: newCountryCode, isQuiet: true, attempt: attempt + 1 })
+      }, delay)
+    }
+
+    try {
+      !isQuiet && setState(prevState => prevState.loading ? prevState : { ...prevState, loading: true })
+      const countryCode = newCountryCode ?? await readStorage('country-code')
+      if (isStale()) return
       const options = {}
 
       if (countryCode) {
@@ -131,17 +226,20 @@ export const ConfigProvider = ({ children, strategy }) => {
           'X-Country-Code-X': countryCode
         }
       }
-      let error = configs?.error ?? null
-      let result = configs?.result ?? null
-      if (!configs) {
+      let result = handedResult
+      if (!handedResult) {
+        let content = null
         try {
-          const { content } = await ordering.configs().asDictionary().get(options)
-          error = content.error
-          result = content.result
-          handleUpdateOptimizationState('configs', result)
+          ({ content } = await ordering.configs().asDictionary().get(options))
         } catch (apiError) {
-          error = true
+          content = null
         }
+        if (isStale()) return
+        if (!content || content.error) {
+          await handleFailure()
+          return
+        }
+        result = content.result
       } else {
         const missingKeys = dictionaryConfigKeys.filter(key => result?.[key] == null)
         if (missingKeys.length) {
@@ -163,15 +261,9 @@ export const ConfigProvider = ({ children, strategy }) => {
         }
       }
 
-      let data = null
-      try {
-        const response = await fetch('https://ipapi.co/json/')
-        if (response.status === 200) {
-          data = await response.json()
-        }
-      } catch (error) {
-        data = null
-      }
+      const hasCountry = result?.default_country_code?.value && result?.default_country_code?.calling_number
+      const data = hasCountry ? null : await fetchIpLocation()
+      if (isStale()) return
       const generalFormat = result?.dates_general_format?.value || DEFAULT_DATES_GENERAL_FORMAT
       const { preorderDateFormat } = getDateTimeFormats(generalFormat)
       const conditionalConfigs = {
@@ -195,49 +287,66 @@ export const ConfigProvider = ({ children, strategy }) => {
         ...conditionalConfigs
       }
 
-      setState({
-        ...state,
-        loading: false,
-        configs: error ? {} : configsResult
-      })
+      loadedProjectRef.current = project
+      setState(prevState => ({ ...prevState, loading: false, configs: configsResult, formatConfigs: null }))
+      if (!handedResult) {
+        directRequestProjectRef.current = null
+        // Publishing over the configs of another project would mix both
+        const owner = handedConfigsRef.current
+        if (!owner || owner.project === project) {
+          latestRef.current.publishConfigs('configs', result)
+        }
+      }
+      if (project) {
+        await storeFormatConfigs(project, result)
+      }
     } catch (err) {
-      setState({ ...state, loading: false })
+      if (!isStale()) setState(prevState => ({ ...prevState, loading: false }))
     }
   }
+
+  latestRef.current = { loadConfigs, publishConfigs: handleUpdateOptimizationState }
+
+  const refreshConfigs = (newCountryCode, configs = null) =>
+    latestRef.current.loadConfigs({ countryCode: newCountryCode, handedResult: configs?.result })
 
   const functions = {
     refreshConfigs
   }
 
+  // Stops the retries and drops the pending answers on project change and on unmount
+  useEffect(() => cancelPendingRequests, [ordering?.project])
+
   useEffect(() => {
     if (languageState.loading || optimizationLoad.loading) return
     if (!ordering?.project) {
-      setState({
-        ...state,
-        loading: false,
-        configs: {}
-      })
+      loadedProjectRef.current = null
+      setState(prevState => ({ ...prevState, loading: false, configs: {}, formatConfigs: null }))
       return
     }
 
-    const hasOptimizedConfigs = !!optimizationLoad.result?.configs
+    const optimizedConfigs = optimizationLoad.result?.configs
+    if (optimizedConfigs && handedConfigsRef.current?.configs !== optimizedConfigs) {
+      handedConfigsRef.current = { configs: optimizedConfigs, project: ordering.project }
+    }
+    const isHandedUsable = !!optimizedConfigs && handedConfigsRef.current.project === ordering.project
 
-    const _configs = hasOptimizedConfigs
-      ? {
-          error: optimizationLoad.error,
-          result: {
-            ...optimizationLoad.result?.configs,
-            ...optimizationLoad.result?.features
-          }
-        }
-      : null
+    // The good configs stay until the newer direct request answers
+    const isDirectRequestPending = directRequestProjectRef.current === ordering.project
+    if (isDirectRequestPending && loadedProjectRef.current === ordering.project) return
 
-    refreshConfigs(null, _configs)
+    loadConfigs({
+      handedResult: isHandedUsable
+        ? { ...optimizedConfigs, ...optimizationLoad.result?.features }
+        : null,
+      // Handed configs over good ones need no loaders
+      isQuiet: isHandedUsable && loadedProjectRef.current === ordering.project
+    })
   }, [languageState.loading, optimizationLoad.loading, optimizationLoad.result, optimizationLoad.error, ordering?.project])
 
   useEffect(() => {
     const handleUpdateConfigs = (countryCode) => {
-      refreshConfigs(countryCode)
+      latestRef.current.loadConfigs({ countryCode, isQuiet: true })
     }
     events.on('country_code_changed', handleUpdateConfigs)
     return () => {

@@ -124,6 +124,9 @@ export const UtilsProviders = ({ children, strategy }) => {
   }
   const [currentCurrency, setCurrentCurrency] = useState(null)
 
+  // formatConfigs: the format stored on the device, set only while the configs could not be loaded
+  const priceFormat = configState.formatConfigs ?? configState.configs
+
   const parsePrice = useMemo(() => {
     return (value, options = {}) => {
       let convertedValue = value
@@ -138,11 +141,11 @@ export const UtilsProviders = ({ children, strategy }) => {
       }
 
       const formatNumber = {
-        decimal: options?.decimal || configState.configs.format_number_decimal_length?.value || 2,
-        separator: options?.separator || configState.configs.format_number_decimal_separator?.value || ',',
-        thousand: options?.thousand || configState.configs.format_number_thousand_separator?.value || '.',
-        currency: configState.configs.format_number_currency?.value || options?.currency || '$',
-        currencyPosition: configState.configs.currency_position?.value || options?.currencyPosition || 'left'
+        decimal: options?.decimal || priceFormat.format_number_decimal_length?.value || 2,
+        separator: options?.separator || priceFormat.format_number_decimal_separator?.value || ',',
+        thousand: options?.thousand || priceFormat.format_number_thousand_separator?.value || '.',
+        currency: priceFormat.format_number_currency?.value || options?.currency || '$',
+        currencyPosition: priceFormat.currency_position?.value || options?.currencyPosition || 'left'
       }
       let number = parseNumber(convertedValue, formatNumber)
       if (formatNumber.currencyPosition?.toLowerCase() === 'left') {
@@ -157,9 +160,9 @@ export const UtilsProviders = ({ children, strategy }) => {
   const parseNumber = (value, options = {}) => {
     value = parseFloat(value) || 0
     const formatNumber = {
-      decimal: options?.decimal || configState.configs.format_number_decimal_length?.value || 2,
-      separator: options?.separator || configState.configs.format_number_decimal_separator?.value || ',',
-      thousand: options?.thousand || configState.configs.format_number_thousand_separator?.value || '.'
+      decimal: options?.decimal || priceFormat.format_number_decimal_length?.value || 2,
+      separator: options?.separator || priceFormat.format_number_decimal_separator?.value || ',',
+      thousand: options?.thousand || priceFormat.format_number_thousand_separator?.value || '.'
     }
     let number = value.toFixed(formatNumber.decimal)
     number = number.toString()
